@@ -48,12 +48,16 @@ jobs:
           ICAL_URL: ${{ secrets.ICAL_URL }}
           DATA_KEY: ${{ secrets.DATA_KEY }}
         run: |
-          if [ -z "$DATA_KEY" ]; then
-            echo "::error::Repository-Secret DATA_KEY fehlt"
+          if [ -z "$ICAL_URL" ]; then
+            echo "::error::Repository-Secret ICAL_URL fehlt"
             exit 1
           fi
           # Termine landen unter einem geheimen Dateinamen, damit sie nicht
           # einfach über die öffentliche Adresse abrufbar sind.
+          # Ohne eigenes Secret DATA_KEY wird der Name aus dem Kalenderlink abgeleitet.
+          if [ -z "$DATA_KEY" ]; then
+            DATA_KEY=$(printf %s "$ICAL_URL" | tr -d '[:space:]' | sha256sum | cut -c1-24)
+          fi
           python scripts/ics2json.py "_site/data/${DATA_KEY}.json"
 
       - uses: actions/configure-pages@v5

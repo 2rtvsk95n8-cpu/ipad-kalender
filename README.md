@@ -10,9 +10,10 @@ Der gesamte JavaScript-Code ist ES5, damit Safari 12 ihn ausführen kann.
 
 ## Einrichtung
 
+0. Repository auf **öffentlich** stellen (Settings → General → Danger Zone → Change visibility). Pages und unbegrenzte Action-Minuten gibt es im kostenlosen Tarif nur für öffentliche Repositories. Im Repository selbst liegen keine Termine und kein Kalenderlink.
 1. **Secrets** (Settings → Secrets and variables → Actions):
    - `ICAL_URL`: der öffentliche iCloud-Kalenderlink (`webcal://…` geht direkt).
-   - `DATA_KEY`: eine zufällige Zeichenfolge. Die Termine liegen unter `data/<DATA_KEY>.json`.
+   - optional `DATA_KEY`: eigene geheime Zeichenfolge für den Dateinamen der Termine. Ohne dieses Secret sind es die ersten 24 Zeichen des SHA-256-Werts des Kalenderlinks.
 2. **Pages:** Settings → Pages → Source: **GitHub Actions**.
 3. Die Action „Kalender aktualisieren und veröffentlichen“ einmal manuell starten (Actions → Run workflow).
 4. Auf dem iPad öffnen: `https://<benutzer>.github.io/ipad-kalender/?k=<DATA_KEY>`
