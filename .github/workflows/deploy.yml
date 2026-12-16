@@ -56,7 +56,7 @@ jobs:
           # einfach über die öffentliche Adresse abrufbar sind.
           # Ohne eigenes Secret DATA_KEY wird der Name aus dem Kalenderlink abgeleitet.
           if [ -z "$DATA_KEY" ]; then
-            DATA_KEY=$(printf %s "$ICAL_URL" | tr -d '[:space:]' | sha256sum | cut -c1-24)
+            DATA_KEY=$(printf %s "$ICAL_URL" | tr -d '[:space:]' | sed 's#^https://#webcal://#' | sha256sum | cut -c1-24)
           fi
           python scripts/ics2json.py "_site/data/${DATA_KEY}.json"
 
