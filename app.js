@@ -1,0 +1,390 @@
+/*
+ * iPad-Kalender – bewusst in ES5 geschrieben (kein let/const, keine Pfeilfunktionen,
+ * kein fetch/Promise), damit es auf dem iPad Air 1 mit iOS 12 / Safari 12 läuft.
+ */
+(function () {
+  "use strict";
+
+  var C = window.CONFIG || {};
+  var WOCHENTAGE = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+  var WT_KURZ = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+  var MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
+    "August", "September", "Oktober", "November", "Dezember"];
+
+  var events = [];          // {title, start: Date, end: Date, allDay, loc}
+  var calUpdated = null;
+  var calError = "";
+  var viewMonth = null;     // Date (1. des angezeigten Monats)
+  var selectedDay = null;   // Date (Mitternacht)
+  var idleTimer = null;
+  var photoIndex = 0;
+
+  function $(id) { return document.getElementById(id); }
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function hm(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function sameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function getParam(name) {
+    var m = new RegExp("[?&#]" + name + "=([^&#]*)").exec(window.location.href);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function getJSON(url, ok, fail) {
+    var x = new XMLHttpRequest();
+    x.open("GET", url + (url.indexOf("?") < 0 ? "?" : "&") + "_=" + new Date().getTime(), true);
+    x.timeout = 20000;
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) { return; }
+      if (x.status >= 200 && x.status < 300) {
+        var data;
+        try { data = JSON.parse(x.responseText); } catch (e) { if (fail) { fail("Ungültige Daten"); } return; }
+        ok(data);
+      } else if (fail) {
+        fail("HTTP " + x.status);
+      }
+    };
+    x.ontimeout = function () { if (fail) { fail("Zeitüberschreitung"); } };
+    x.send();
+  }
+
+  /* ---------------- Uhr & Datum ---------------- */
+  function tickClock() {
+    var now = new Date();
+    $("clock").innerHTML = hm(now);
+    $("date").innerHTML = WOCHENTAGE[now.getDay()] + ", " + now.getDate() + ". " + MONATE[now.getMonth()] + " " + now.getFullYear();
+
+    var h = now.getHours();
+    var von = C.nachtVon, bis = C.nachtBis;
+    var nacht = von > bis ? (h >= von || h < bis) : (h >= von && h < bis);
+    $("night").className = "night" + (nacht ? " on" : "");
+
+    // Leichtes Verschieben gegen Einbrennen
+    if (now.getSeconds() < 2) {
+      var dx = Math.round(Math.sin(now.getMinutes() / 3) * 10);
+      var dy = Math.round(Math.cos(now.getMinutes() / 4) * 8);
+      var t = "translate(" + dx + "px," + dy + "px)";
+      $("overlay").style.webkitTransform = t;
+      $("overlay").style.transform = t;
+    }
+
+    // Tageswechsel: Liste neu zeichnen
+    if (now.getHours() === 0 && now.getMinutes() === 0 && now.getSeconds() < 2) {
+      renderUpcoming();
+    }
+  }
+
+  /* ---------------- Bilder ---------------- */
+  function showPhoto() {
+    var list = C.bilder && C.bilder.length ? C.bilder : ["photos/bild1.jpg"];
+    var src = list[photoIndex % list.length];
+    var a = $("photo"), b = $("photo2");
+    if (list.length === 1) {
+      a.style.backgroundImage = "url('" + src + "')";
+      return;
+    }
+    // Überblenden
+    b.style.backgroundImage = "url('" + src + "')";
+    b.className = "photo fade";
+    setTimeout(function () {
+      b.className = "photo";
+      setTimeout(function () {
+        a.style.backgroundImage = b.style.backgroundImage;
+        b.className = "photo hidden";
+      }, 2200);
+    }, 50);
+  }
+  function nextPhoto() { photoIndex++; showPhoto(); }
+
+  /* ---------------- Wetter (Open-Meteo) ---------------- */
+  function wetterText(code) {
+    var map = {
+      0: ["☀️", "Klar"], 1: ["🌤", "Überwiegend klar"], 2: ["⛅️", "Teilweise bewölkt"], 3: ["☁️", "Bedeckt"],
+      45: ["🌫", "Nebel"], 48: ["🌫", "Reifnebel"],
+      51: ["🌦", "Leichter Niesel"], 53: ["🌦", "Niesel"], 55: ["🌧", "Starker Niesel"],
+      56: ["🌧", "Gefrierender Niesel"], 57: ["🌧", "Gefrierender Niesel"],
+      61: ["🌦", "Leichter Regen"], 63: ["🌧", "Regen"], 65: ["🌧", "Starker Regen"],
+      66: ["🌧", "Gefrierender Regen"], 67: ["🌧", "Gefrierender Regen"],
+      71: ["🌨", "Leichter Schneefall"], 73: ["🌨", "Schneefall"], 75: ["❄️", "Starker Schneefall"],
+      77: ["🌨", "Schneegriesel"],
+      80: ["🌦", "Regenschauer"], 81: ["🌧", "Regenschauer"], 82: ["🌧", "Heftige Schauer"],
+      85: ["🌨", "Schneeschauer"], 86: ["🌨", "Schneeschauer"],
+      95: ["⛈", "Gewitter"], 96: ["⛈", "Gewitter mit Hagel"], 99: ["⛈", "Gewitter mit Hagel"]
+    };
+    return map[code] || ["🌡", ""];
+  }
+
+  function loadWeather() {
+    var url = "https://api.open-meteo.com/v1/forecast?latitude=" + C.breitengrad + "&longitude=" + C.laengengrad +
+      "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m" +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+      "&timezone=Europe%2FBerlin&forecast_days=4";
+    getJSON(url, function (d) {
+      var c = d.current || {};
+      var w = wetterText(c.weather_code);
+      var icon = w[0];
+      if (c.is_day === 0 && (c.weather_code === 0 || c.weather_code === 1)) { icon = "🌙"; }
+      var html = '<span class="icon">' + icon + '</span>' +
+        '<span class="temp">' + Math.round(c.temperature_2m) + '°</span>' +
+        '<span class="desc">' + esc(w[1]) + ' in ' + esc(C.ortName) + '</span>' +
+        '<span class="small">gefühlt ' + Math.round(c.apparent_temperature) + '° · Wind ' +
+        Math.round(c.wind_speed_10m) + ' km/h · ' + Math.round(c.relative_humidity_2m) + ' %</span>';
+      $("weather").innerHTML = html;
+
+      var dl = d.daily || {};
+      var f = "";
+      if (dl.time) {
+        for (var i = 0; i < dl.time.length && i < 4; i++) {
+          var p = dl.time[i].split("-");
+          var dt = new Date(+p[0], +p[1] - 1, +p[2]);
+          var name = i === 0 ? "Heute" : WT_KURZ[dt.getDay()];
+          var rain = dl.precipitation_probability_max && dl.precipitation_probability_max[i] != null ?
+            " · " + dl.precipitation_probability_max[i] + " % ☂︎" : "";
+          f += "<span>" + name + " " + wetterText(dl.weather_code[i])[0] + " " +
+            Math.round(dl.temperature_2m_min[i]) + "° / " + Math.round(dl.temperature_2m_max[i]) + "°" + rain + "</span>";
+        }
+      }
+      $("forecast").innerHTML = f;
+    }, function () {
+      // Alte Anzeige stehen lassen; nur wenn noch nichts da ist, Hinweis zeigen
+      if (!$("weather").innerHTML) { $("weather").innerHTML = '<span class="small">Wetter nicht verfügbar</span>'; }
+    });
+  }
+
+  /* ---------------- Kalenderdaten ---------------- */
+  function parseDay(s) { // "YYYY-MM-DD" -> lokale Mitternacht
+    var p = s.split("-");
+    return new Date(+p[0], +p[1] - 1, +p[2]);
+  }
+
+  function loadCalendar() {
+    var key = getParam("k");
+    if (!key) {
+      calError = "Kein Kalender-Schlüssel in der Adresse (?k=...)";
+      renderStatus();
+      return;
+    }
+    getJSON("data/" + encodeURIComponent(key) + ".json", function (d) {
+      var list = [];
+      var src = d.events || [];
+      for (var i = 0; i < src.length; i++) {
+        var e = src[i];
+        var ev = { title: e.t || "(ohne Titel)", allDay: !!e.a, loc: e.l || "" };
+        if (ev.allDay) {
+          ev.start = parseDay(e.s);
+          ev.end = e.e ? parseDay(e.e) : addDays(ev.start, 1);
+        } else {
+          ev.start = new Date(e.s);
+          ev.end = new Date(e.e || e.s);
+        }
+        list.push(ev);
+      }
+      list.sort(function (a, b) {
+        if (a.start - b.start !== 0) { return a.start - b.start; }
+        return (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0);
+      });
+      events = list;
+      calUpdated = d.updated ? new Date(d.updated) : null;
+      calError = "";
+      renderUpcoming();
+      if (!$("calendar").className.match(/hidden/)) { renderCalendar(); }
+      renderStatus();
+    }, function (err) {
+      calError = "Kalender nicht geladen (" + err + ")";
+      renderStatus();
+    });
+  }
+
+  // Termine, die den Tag d berühren
+  function eventsOn(d) {
+    var s = dayStart(d), e = addDays(s, 1), out = [];
+    for (var i = 0; i < events.length; i++) {
+      var ev = events[i];
+      if (ev.start < e && (ev.end > s || (ev.end - ev.start === 0 && ev.start >= s))) { out.push(ev); }
+    }
+    return out;
+  }
+
+  function whenText(ev, now) {
+    var today = dayStart(now);
+    var d = dayStart(ev.start);
+    var tag;
+    if (ev.start < today && ev.allDay) { tag = "Heute"; }
+    else if (sameDay(d, today)) { tag = "Heute"; }
+    else if (sameDay(d, addDays(today, 1))) { tag = "Morgen"; }
+    else { tag = WT_KURZ[d.getDay()] + " " + d.getDate() + "." + (d.getMonth() + 1) + "."; }
+    return ev.allDay ? tag : tag + " " + hm(ev.start);
+  }
+
+  function renderUpcoming() {
+    var n = C.anzahlNaechsteTermine || 0;
+    var box = $("upcoming");
+    if (!n) { box.innerHTML = ""; return; }
+    var now = new Date(), html = "", count = 0;
+    for (var i = 0; i < events.length && count < n; i++) {
+      var ev = events[i];
+      if (ev.end > now) {
+        html += '<div class="ev"><span class="when">' + esc(whenText(ev, now)) + '</span>' + esc(ev.title) + '</div>';
+        count++;
+      }
+    }
+    box.innerHTML = html;
+  }
+
+  function renderStatus() {
+    var s = calError;
+    if (!s && calUpdated) { s = "Stand " + calUpdated.getDate() + "." + (calUpdated.getMonth() + 1) + ". " + hm(calUpdated); }
+    $("cal-status").innerHTML = esc(s);
+  }
+
+  /* ---------------- Kalender-Ansicht ---------------- */
+  function renderCalendar() {
+    var today = dayStart(new Date());
+    $("month-title").innerHTML = MONATE[viewMonth.getMonth()] + " " + viewMonth.getFullYear();
+
+    var wd = "";
+    for (var w = 1; w <= 7; w++) { wd += "<div>" + WT_KURZ[w % 7] + "</div>"; }
+    $("weekdays").innerHTML = wd;
+
+    // Montag vor (oder am) 1. des Monats
+    var first = new Date(viewMonth.getFullYear(), viewMonth.getMonth(), 1);
+    var offset = (first.getDay() + 6) % 7;
+    var start = addDays(first, -offset);
+    var weeks = Math.ceil((offset + new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 0).getDate()) / 7);
+
+    var html = "";
+    for (var r = 0; r < weeks; r++) {
+      html += '<div class="week">';
+      for (var c = 0; c < 7; c++) {
+        var d = addDays(start, r * 7 + c);
+        var cls = "day";
+        if (d.getMonth() !== viewMonth.getMonth()) { cls += " other"; }
+        if (sameDay(d, today)) { cls += " today"; }
+        if (selectedDay && sameDay(d, selectedDay)) { cls += " sel"; }
+        var evs = eventsOn(d);
+        var maxShow = weeks > 5 ? 3 : 4;
+        var inner = '<div class="num">' + d.getDate() + '</div>';
+        for (var i = 0; i < evs.length && i < maxShow; i++) {
+          var ev = evs[i];
+          inner += '<div class="e' + (ev.allDay ? " allday" : "") + '">' +
+            (ev.allDay ? "" : hm(ev.start) + " ") + esc(ev.title) + '</div>';
+        }
+        if (evs.length > maxShow) { inner += '<div class="more">+' + (evs.length - maxShow) + ' weitere</div>'; }
+        html += '<div class="' + cls + '" data-d="' + d.getTime() + '">' + inner + '</div>';
+      }
+      html += '</div>';
+    }
+    $("grid").innerHTML = html;
+    renderAgenda();
+  }
+
+  function renderAgenda() {
+    var d = selectedDay || dayStart(new Date());
+    var today = dayStart(new Date());
+    var title = sameDay(d, today) ? "Heute" : (sameDay(d, addDays(today, 1)) ? "Morgen" : WOCHENTAGE[d.getDay()]);
+    $("agenda-title").innerHTML = title + ", " + d.getDate() + ". " + MONATE[d.getMonth()];
+    var evs = eventsOn(d), html = "";
+    for (var i = 0; i < evs.length; i++) {
+      var ev = evs[i];
+      var t = ev.allDay ? "Ganztägig" : hm(ev.start) + " – " + hm(ev.end);
+      html += '<div class="agenda-item"><div class="t">' + t + '</div><div class="n">' + esc(ev.title) + '</div>' +
+        (ev.loc ? '<div class="l">' + esc(ev.loc) + '</div>' : "") + '</div>';
+    }
+    $("agenda-list").innerHTML = html || '<div class="agenda-empty">Keine Termine</div>';
+  }
+
+  /* ---------------- Ansichten wechseln ---------------- */
+  function resetIdle() {
+    if (idleTimer) { clearTimeout(idleTimer); }
+    idleTimer = setTimeout(showAmbient, (C.kalenderTimeoutSekunden || 60) * 1000);
+  }
+
+  function showCalendar() {
+    var now = new Date();
+    viewMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    selectedDay = dayStart(now);
+    renderCalendar();
+    renderStatus();
+    $("ambient").className = "view hidden";
+    $("calendar").className = "view";
+    resetIdle();
+  }
+
+  function showAmbient() {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+    $("calendar").className = "view hidden";
+    $("ambient").className = "view";
+  }
+
+  function shiftMonth(n) {
+    viewMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + n, 1);
+    renderCalendar();
+  }
+
+  function bind() {
+    $("ambient").addEventListener("click", showCalendar, false);
+    $("btn-close").addEventListener("click", showAmbient, false);
+    $("btn-prev").addEventListener("click", function () { shiftMonth(-1); }, false);
+    $("btn-next").addEventListener("click", function () { shiftMonth(1); }, false);
+    $("btn-today").addEventListener("click", function () {
+      var now = new Date();
+      viewMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      selectedDay = dayStart(now);
+      renderCalendar();
+    }, false);
+    $("grid").addEventListener("click", function (e) {
+      var el = e.target;
+      while (el && el !== this && !el.getAttribute("data-d")) { el = el.parentNode; }
+      if (el && el.getAttribute && el.getAttribute("data-d")) {
+        selectedDay = new Date(+el.getAttribute("data-d"));
+        renderCalendar();
+      }
+    }, false);
+    // Jede Berührung im Kalender verlängert die Anzeige
+    $("calendar").addEventListener("touchstart", resetIdle, false);
+    $("calendar").addEventListener("click", resetIdle, false);
+    // Wischen links/rechts = Monat wechseln
+    var sx = null;
+    $("grid").addEventListener("touchstart", function (e) { sx = e.touches[0].clientX; }, false);
+    $("grid").addEventListener("touchend", function (e) {
+      if (sx === null) { return; }
+      var dx = e.changedTouches[0].clientX - sx;
+      sx = null;
+      if (Math.abs(dx) > 80) { shiftMonth(dx < 0 ? 1 : -1); }
+    }, false);
+    // Scrollen/Zoomen der Seite verhindern (nicht in der Terminliste)
+    document.addEventListener("touchmove", function (e) {
+      var el = e.target;
+      while (el && el !== document.body) {
+        if (el.className === "agenda") { return; }
+        el = el.parentNode;
+      }
+      e.preventDefault();
+    }, false);
+  }
+
+  /* ---------------- Start ---------------- */
+  function start() {
+    bind();
+    showPhoto();
+    tickClock();
+    setInterval(tickClock, 1000);
+    loadWeather();
+    setInterval(loadWeather, (C.wetterAlleMinuten || 15) * 60000);
+    loadCalendar();
+    setInterval(loadCalendar, (C.kalenderAlleMinuten || 5) * 60000);
+    if (C.bilder && C.bilder.length > 1) { setInterval(nextPhoto, (C.bildWechselMinuten || 30) * 60000); }
+    // Alle 6 Stunden komplett neu laden (holt neue Version der Seite, hält Safari frisch),
+    // aber nur in der Always-On-Ansicht
+    setInterval(function () {
+      if ($("calendar").className.match(/hidden/)) { window.location.reload(); }
+    }, 6 * 3600000);
+  }
+
+  start();
+})();

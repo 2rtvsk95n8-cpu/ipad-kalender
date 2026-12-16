@@ -1,0 +1,243 @@
+/* Nur CSS, das Safari 12 (iOS 12) sicher kann: Flexbox ohne "gap". */
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+  -webkit-text-size-adjust: 100%;
+}
+
+.view {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+}
+.hidden { display: none; }
+
+/* ---------- Always-On ---------- */
+.photo {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: #111;
+  background-size: cover;
+  background-position: center center;
+  -webkit-transition: opacity 2s;
+  transition: opacity 2s;
+}
+.photo.fade { opacity: 0; }
+.shade {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 65%;
+  background: -webkit-linear-gradient(top, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 100%);
+  background: linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 100%);
+}
+.night {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: #000;
+  opacity: 0;
+  -webkit-transition: opacity 60s;
+  transition: opacity 60s;
+}
+.night.on { opacity: 0.6; }
+
+.overlay {
+  position: absolute;
+  left: 48px;
+  bottom: 44px;
+  right: 48px;
+  text-shadow: 0 2px 12px rgba(0,0,0,0.6);
+  -webkit-transition: -webkit-transform 3s;
+  transition: transform 3s;
+}
+.clock {
+  font-size: 150px;
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -3px;
+}
+.date {
+  font-size: 34px;
+  font-weight: 300;
+  margin-top: 6px;
+}
+.weather {
+  font-size: 30px;
+  font-weight: 300;
+  margin-top: 22px;
+}
+.weather .icon { font-size: 44px; vertical-align: middle; margin-right: 10px; }
+.weather .temp { font-size: 44px; font-weight: 400; vertical-align: middle; margin-right: 16px; }
+.weather .desc { vertical-align: middle; }
+.weather .small { font-size: 22px; opacity: 0.85; margin-left: 14px; vertical-align: middle; }
+.forecast {
+  margin-top: 10px;
+  font-size: 20px;
+  opacity: 0.9;
+}
+.forecast span { margin-right: 22px; white-space: nowrap; display: inline-block; }
+.upcoming {
+  margin-top: 22px;
+  font-size: 24px;
+  font-weight: 300;
+}
+.upcoming .ev { margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upcoming .when { display: inline-block; min-width: 190px; margin-right: 12px; opacity: 0.8; }
+.hint {
+  position: absolute;
+  right: 24px;
+  top: 20px;
+  font-size: 16px;
+  opacity: 0.35;
+  text-shadow: 0 1px 6px rgba(0,0,0,0.8);
+}
+
+/* ---------- Kalender ---------- */
+#calendar {
+  background: #f4f4f6;
+  color: #1c1c1e;
+  display: -webkit-box;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+}
+#calendar.hidden { display: none; }
+.cal-head {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  padding: 26px 24px 12px 24px;
+  background: #fff;
+  border-bottom: 1px solid #ddd;
+}
+.month-title {
+  font-size: 30px;
+  font-weight: 600;
+  min-width: 290px;
+  text-align: center;
+}
+.btn {
+  font-size: 34px;
+  line-height: 1;
+  border: 0;
+  background: #e9e9ee;
+  color: #1c1c1e;
+  border-radius: 10px;
+  padding: 6px 18px 10px 18px;
+  margin-right: 10px;
+  -webkit-appearance: none;
+}
+.btn-text { font-size: 20px; padding: 12px 18px; }
+.spacer { -webkit-flex: 1; flex: 1; }
+.cal-status { font-size: 14px; color: #8e8e93; margin-right: 16px; }
+
+.cal-body {
+  -webkit-flex: 1;
+  flex: 1;
+  display: -webkit-flex;
+  display: flex;
+  min-height: 0;
+}
+.month {
+  -webkit-flex: 1;
+  flex: 1;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  padding: 8px 12px 12px 12px;
+  min-width: 0;
+}
+.weekdays {
+  display: -webkit-flex;
+  display: flex;
+}
+.weekdays div {
+  -webkit-flex: 1;
+  flex: 1;
+  text-align: center;
+  font-size: 15px;
+  color: #8e8e93;
+  padding: 6px 0;
+}
+.grid {
+  -webkit-flex: 1;
+  flex: 1;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+}
+.week {
+  -webkit-flex: 1;
+  flex: 1;
+  display: -webkit-flex;
+  display: flex;
+  min-height: 0;
+}
+.day {
+  -webkit-flex: 1;
+  flex: 1;
+  min-width: 0;
+  background: #fff;
+  margin: 2px;
+  border-radius: 8px;
+  padding: 4px 6px;
+  overflow: hidden;
+  position: relative;
+}
+.day.other { background: #ececf0; color: #aeaeb2; }
+.day.sel { box-shadow: inset 0 0 0 2px #007aff; }
+.day .num { font-size: 17px; font-weight: 500; }
+.day.today .num {
+  display: inline-block;
+  background: #ff3b30;
+  color: #fff;
+  border-radius: 14px;
+  min-width: 28px;
+  text-align: center;
+}
+.day .e {
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-left: 3px solid #007aff;
+  padding-left: 4px;
+  margin-top: 2px;
+}
+.day .e.allday { background: #dbeaff; border-left-color: #007aff; border-radius: 3px; }
+.day .more { font-size: 11px; color: #8e8e93; }
+
+.agenda {
+  width: 300px;
+  background: #fff;
+  border-left: 1px solid #ddd;
+  padding: 16px 18px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.agenda-title { font-size: 22px; font-weight: 600; margin-bottom: 12px; }
+.agenda-item { padding: 10px 0; border-bottom: 1px solid #eee; }
+.agenda-item .t { font-size: 14px; color: #8e8e93; }
+.agenda-item .n { font-size: 18px; margin-top: 2px; }
+.agenda-item .l { font-size: 13px; color: #8e8e93; margin-top: 2px; }
+.agenda-empty { color: #8e8e93; font-size: 16px; }
+
+/* Hochformat */
+@media (orientation: portrait) {
+  .clock { font-size: 120px; }
+  .cal-body { -webkit-flex-direction: column; flex-direction: column; }
+  .agenda { width: auto; height: 28%; border-left: 0; border-top: 1px solid #ddd; }
+  .month-title { min-width: 220px; font-size: 26px; }
+}
