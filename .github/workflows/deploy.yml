@@ -43,7 +43,7 @@ jobs:
           cp -r photos _site/
           touch _site/.nojekyll
 
-      - name: Kalender abrufen
+      - name: Geheimen Schlüssel bestimmen
         env:
           ICAL_URL: ${{ secrets.ICAL_URL }}
           DATA_KEY: ${{ secrets.DATA_KEY }}
@@ -52,13 +52,41 @@ jobs:
             echo "::error::Repository-Secret ICAL_URL fehlt"
             exit 1
           fi
-          # Termine landen unter einem geheimen Dateinamen, damit sie nicht
+          # Termine und Fotos landen unter einem geheimen Pfad, damit sie nicht
           # einfach über die öffentliche Adresse abrufbar sind.
           # Ohne eigenes Secret DATA_KEY wird der Name aus dem Kalenderlink abgeleitet.
           if [ -z "$DATA_KEY" ]; then
             DATA_KEY=$(printf %s "$ICAL_URL" | tr -d '[:space:]' | sed 's#^https://#webcal://#' | sha256sum | cut -c1-24)
           fi
-          python scripts/ics2json.py "_site/data/${DATA_KEY}.json"
+          echo "::add-mask::$DATA_KEY"
+          echo "DATA_KEY=$DATA_KEY" >> "$GITHUB_ENV"
+
+      - name: Kalender abrufen
+        env:
+          ICAL_URL: ${{ secrets.ICAL_URL }}
+        run: python scripts/ics2json.py "_site/data/${DATA_KEY}.json"
+
+      - name: Foto-Cache laden
+        uses: actions/cache/restore@v4
+        with:
+          path: .album-cache
+          key: album-${{ github.run_id }}
+          restore-keys: album-
+
+      - name: Fotos aus dem iCloud-Album holen
+        id: album
+        # Wenn Apple mal nicht antwortet, wird der Kalender trotzdem veröffentlicht
+        continue-on-error: true
+        env:
+          ALBUM_URL: ${{ secrets.ALBUM_URL }}
+        run: python scripts/album.py "_site/data/${DATA_KEY}" .album-cache
+
+      - name: Foto-Cache speichern (nur wenn sich das Album geändert hat)
+        if: steps.album.outputs.changed == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: .album-cache
+          key: album-${{ github.run_id }}
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

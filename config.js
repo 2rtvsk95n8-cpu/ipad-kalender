@@ -9,10 +9,11 @@ var CONFIG = {
   breitengrad: 53.2214,
   laengengrad: 7.8086,
 
-  // Bilder für die Always-On-Ansicht (liegen im Ordner "photos").
-  // Mehrere Bilder wechseln automatisch.
+  // Hintergrundbilder kommen automatisch aus dem geteilten iCloud-Album
+  // (Secret ALBUM_URL). Nur wenn dort keine Fotos sind, werden diese hier genutzt:
   bilder: ["photos/bild1.jpg"],
-  bildWechselMinuten: 30,
+  // Wechsel des Hintergrundbilds in Minuten
+  bildWechselMinuten: 10,
 
   // Nach so vielen Sekunden ohne Berührung zurück zur Always-On-Ansicht
   kalenderTimeoutSekunden: 60,

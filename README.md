@@ -18,9 +18,14 @@ Der gesamte JavaScript-Code ist ES5, damit Safari 12 ihn ausführen kann.
 3. Die Action „Kalender aktualisieren und veröffentlichen“ einmal manuell starten (Actions → Run workflow).
 4. Auf dem iPad öffnen: `https://<benutzer>.github.io/ipad-kalender/?k=<DATA_KEY>`
 
-## Eigene Bilder
+## Hintergrundbilder aus einem geteilten iCloud-Album
 
-Bild(er) in den Ordner `photos/` hochladen (Querformat, ca. 2048×1536 Pixel, JPG) und in `config.js` unter `bilder` eintragen. Mehrere Bilder wechseln automatisch.
+1. In der Fotos-App ein geteiltes Album anlegen, dort „Öffentliche Website“ einschalten und den Link kopieren.
+2. Den Link als Repository-Secret `ALBUM_URL` speichern.
+
+Die Action holt die Fotos bei jedem Lauf, verkleinert sie auf iPad-Größe und veröffentlicht sie unter dem geheimen Pfad `data/<Schlüssel>/`. Neue Fotos im Album erscheinen also nach spätestens etwa 15–30 Minuten. Das Bild wechselt alle 10 Minuten (`bildWechselMinuten` in `config.js`). Videos werden übersprungen.
+
+Apple bietet dafür keine offizielle Schnittstelle. Wenn das Album einmal nicht abrufbar ist, zeigt die Seite die zuletzt geladenen Fotos weiter. Ohne Album werden die Bilder aus `config.js` (Ordner `photos/`) genutzt.
 
 ## iPad einrichten
 
@@ -31,7 +36,7 @@ Bild(er) in den Ordner `photos/` hochladen (Querformat, ca. 2048×1536 Pixel, JP
 
 ## Datenschutz
 
-Die Seite ist öffentlich erreichbar. Die Termine (Titel, Zeit, Ort) stehen nur unter dem geheimen Dateinamen `data/<DATA_KEY>.json` und sind nicht im Repository gespeichert. Wer die vollständige Adresse mit `?k=…` kennt, sieht die Termine. Orte weglassen: in `.github/workflows/deploy.yml` bei „Kalender abrufen“ `MIT_ORT: "0"` ergänzen.
+Die Seite ist öffentlich erreichbar. Die Termine (Titel, Zeit, Ort) und die Album-Fotos stehen nur unter dem geheimen Pfad `data/<Schlüssel>…` und sind nicht im Repository gespeichert. Wer die vollständige Adresse mit `?k=…` kennt, sieht die Termine. Orte weglassen: in `.github/workflows/deploy.yml` bei „Kalender abrufen“ `MIT_ORT: "0"` ergänzen.
 
 ## Hinweise
 

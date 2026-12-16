@@ -80,26 +80,60 @@
   }
 
   /* ---------------- Bilder ---------------- */
+  // Fotos aus dem iCloud-Album (von der GitHub Action unter data/<schluessel>/ abgelegt),
+  // sonst die Bilder aus config.js
+  var albumFotos = [];
+  var aktuellesBild = "";
+
+  function photoList() {
+    return albumFotos.length ? albumFotos : (C.bilder && C.bilder.length ? C.bilder : ["photos/bild1.jpg"]);
+  }
+
   function showPhoto() {
-    var list = C.bilder && C.bilder.length ? C.bilder : ["photos/bild1.jpg"];
+    var list = photoList();
     var src = list[photoIndex % list.length];
+    if (src === aktuellesBild) { return; }
     var a = $("photo"), b = $("photo2");
-    if (list.length === 1) {
+    if (!aktuellesBild) {
       a.style.backgroundImage = "url('" + src + "')";
+      aktuellesBild = src;
       return;
     }
-    // Überblenden
-    b.style.backgroundImage = "url('" + src + "')";
-    b.className = "photo fade";
-    setTimeout(function () {
-      b.className = "photo";
+    // Erst laden, dann überblenden (kein schwarzes Bild beim Wechsel)
+    var img = new Image();
+    img.onload = function () {
+      b.style.backgroundImage = "url('" + src + "')";
+      b.className = "photo fade";
       setTimeout(function () {
-        a.style.backgroundImage = b.style.backgroundImage;
-        b.className = "photo hidden";
-      }, 2200);
-    }, 50);
+        b.className = "photo";
+        setTimeout(function () {
+          a.style.backgroundImage = b.style.backgroundImage;
+          b.className = "photo hidden";
+        }, 2200);
+      }, 50);
+      aktuellesBild = src;
+    };
+    img.src = src;
   }
   function nextPhoto() { photoIndex++; showPhoto(); }
+
+  function loadPhotos() {
+    var key = getParam("k");
+    if (!key) { showPhoto(); return; }
+    var dir = "data/" + encodeURIComponent(key) + "/";
+    getJSON(dir + "photos.json", function (names) {
+      var list = [];
+      for (var i = 0; i < names.length; i++) { list.push(dir + names[i]); }
+      var erstes = !albumFotos.length;
+      albumFotos = list;
+      if (erstes) {
+        photoIndex = list.length ? Math.floor(Math.random() * list.length) : 0;
+      }
+      showPhoto();
+    }, function () {
+      showPhoto(); // alte Liste bzw. config.js-Bilder weiter nutzen
+    });
+  }
 
   /* ---------------- Wetter (Open-Meteo) ---------------- */
   function wetterText(code) {
@@ -371,14 +405,15 @@
   /* ---------------- Start ---------------- */
   function start() {
     bind();
-    showPhoto();
+    loadPhotos();
+    setInterval(loadPhotos, 30 * 60000);
     tickClock();
     setInterval(tickClock, 1000);
     loadWeather();
     setInterval(loadWeather, (C.wetterAlleMinuten || 15) * 60000);
     loadCalendar();
     setInterval(loadCalendar, (C.kalenderAlleMinuten || 5) * 60000);
-    if (C.bilder && C.bilder.length > 1) { setInterval(nextPhoto, (C.bildWechselMinuten || 30) * 60000); }
+    setInterval(nextPhoto, (C.bildWechselMinuten || 10) * 60000);
     // Alle 6 Stunden komplett neu laden (holt neue Version der Seite, hält Safari frisch),
     // aber nur in der Always-On-Ansicht
     setInterval(function () {
