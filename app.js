@@ -443,17 +443,43 @@
     document.addEventListener("touchend", pruefeWake, false);
     document.addEventListener("click", pruefeWake, false);
     document.addEventListener("visibilitychange", pruefeWake, false);
-    setInterval(pruefeWake, 30000);
+    setInterval(pruefeWake, 15000);
   }
+
+  var configGeladen = new Date();
+  var videoFehler = "";
 
   function pruefeWake() {
     if (!wakeVideo) { return; }
     if (istRuhezeit()) {
-      if (!wakeVideo.paused) { wakeVideo.pause(); }
-    } else if (wakeVideo.paused) {
-      var r = wakeVideo.play(); // ohne Berührung lehnt iOS das evtl. ab, dann beim nächsten Tippen
-      if (r && r["catch"]) { r["catch"](function () {}); }
+      // Video ganz freigeben (nicht nur pausieren), damit iOS sicher sperren darf
+      if (wakeVideo.getAttribute("src")) {
+        wakeVideo.pause();
+        wakeVideo.removeAttribute("src");
+        try { wakeVideo.load(); } catch (e) { /* egal */ }
+      }
+    } else {
+      if (!wakeVideo.getAttribute("src")) { wakeVideo.src = "nosleep.mp4"; }
+      if (wakeVideo.paused) {
+        var r = wakeVideo.play(); // ohne Berührung lehnt iOS das evtl. ab, dann beim nächsten Tippen
+        if (r && r["catch"]) { r["catch"](function (e) { videoFehler = (e && e.name) || "abgelehnt"; }); }
+      }
     }
+    zeigeDiagnose();
+  }
+
+  function zeigeDiagnose() {
+    var el = $("diag");
+    if (!C.diagnose) { el.className = "diag hidden"; return; }
+    var now = new Date();
+    var lauft = wakeVideo && !wakeVideo.paused && wakeVideo.getAttribute("src");
+    el.className = "diag";
+    el.innerHTML = "Version " + esc(window.BUILD_ID || "?") +
+      " · Uhrzeit iPad " + hm(now) +
+      " · Ruhezeit " + esc(C.ruheVon) + "–" + esc(C.ruheBis) +
+      " · Ruhemodus " + (istRuhezeit() ? "AN" : "aus") +
+      " · Wach-Video " + (lauft ? "läuft" : "aus") + (videoFehler && !lauft ? " (" + esc(videoFehler) + ")" : "") +
+      " · Einstellungen von " + hm(configGeladen);
   }
 
   /* ---------------- Einstellungen neu laden ---------------- */
@@ -468,6 +494,7 @@
         var neu = new Function(x.responseText + "\n;return CONFIG;")();
         if (neu && typeof neu === "object") {
           for (var k in neu) { if (neu.hasOwnProperty(k)) { C[k] = neu[k]; } }
+          configGeladen = new Date();
           pruefeWake();
         }
       } catch (e) { /* fehlerhafte config.js ignorieren */ }
