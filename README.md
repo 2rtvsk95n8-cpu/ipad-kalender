@@ -30,7 +30,7 @@ Apple bietet dafür keine offizielle Schnittstelle. Wenn das Album einmal nicht 
 ## iPad einrichten
 
 1. Seite in Safari öffnen → **Teilen** → **Zum Home-Bildschirm**. Danach immer über das neue Symbol starten (Vollbild ohne Browserleiste).
-2. Einstellungen → Anzeige & Helligkeit → **Automatische Sperre: Nie**.
+2. Einstellungen → Anzeige & Helligkeit → **Automatische Sperre: 2 Minuten**. Tagsüber hält die Seite das iPad wach (ein unsichtbares Mini-Video läuft, Start beim ersten Tippen). In der Ruhezeit (`ruheVon`/`ruheBis` in `config.js`, Standard 23:00–06:30) hört sie damit auf, das iPad sperrt sich und verbraucht kaum Strom. Morgens Home-Taste drücken und einmal auf den Bildschirm tippen. Wer es lieber durchgehend an hat: Automatische Sperre „Nie“.
 3. Einstellungen → Allgemein → Bedienungshilfen → **Geführter Zugriff** einschalten, Code festlegen. In der App dreimal die Home-Taste drücken → Starten.
 4. iPad dauerhaft am Ladegerät lassen, Helligkeit etwas reduzieren.
 

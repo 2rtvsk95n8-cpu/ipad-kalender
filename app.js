@@ -402,9 +402,64 @@
     }, false);
   }
 
+  /* ---------------- Wachhalten (iOS 12 hat keine Wake-Lock-Schnittstelle) ---------------- */
+  // Ein winziges Video mit stummer Tonspur läuft in Endlosschleife. Solange es spielt,
+  // geht das iPad nicht in die Auto-Sperre. iOS startet es nur nach einer Berührung.
+  // Idee und Video aus NoSleep.js (MIT-Lizenz, Rich Tibbett).
+  var wakeVideo = null;
+
+  function minuten(hhmm) {
+    var p = String(hhmm || "0:0").split(":");
+    return (+p[0]) * 60 + (+p[1] || 0);
+  }
+
+  function istRuhezeit() {
+    if (!C.ruheVon || !C.ruheBis) { return false; }
+    var now = new Date();
+    var m = now.getHours() * 60 + now.getMinutes();
+    var von = minuten(C.ruheVon), bis = minuten(C.ruheBis);
+    return von > bis ? (m >= von || m < bis) : (m >= von && m < bis);
+  }
+
+  function initWake() {
+    wakeVideo = document.createElement("video");
+    wakeVideo.setAttribute("playsinline", "");
+    wakeVideo.setAttribute("webkit-playsinline", "");
+    wakeVideo.setAttribute("title", "Kalender");
+    wakeVideo.src = "nosleep.mp4";
+    wakeVideo.style.position = "absolute";
+    wakeVideo.style.width = "1px";
+    wakeVideo.style.height = "1px";
+    wakeVideo.style.opacity = "0";
+    wakeVideo.style.pointerEvents = "none";
+    wakeVideo.style.top = "0";
+    wakeVideo.style.left = "0";
+    // Das Video ist 1 s lang: kurz vor dem Ende zurückspringen (so macht es NoSleep.js)
+    wakeVideo.addEventListener("timeupdate", function () {
+      if (wakeVideo.currentTime > 0.5) { wakeVideo.currentTime = Math.random() * 0.4; }
+    }, false);
+    document.body.appendChild(wakeVideo);
+    // Bei jeder Berührung: wach halten, wenn keine Ruhezeit ist
+    document.addEventListener("touchend", pruefeWake, false);
+    document.addEventListener("click", pruefeWake, false);
+    document.addEventListener("visibilitychange", pruefeWake, false);
+    setInterval(pruefeWake, 30000);
+  }
+
+  function pruefeWake() {
+    if (!wakeVideo) { return; }
+    if (istRuhezeit()) {
+      if (!wakeVideo.paused) { wakeVideo.pause(); }
+    } else if (wakeVideo.paused) {
+      var r = wakeVideo.play(); // ohne Berührung lehnt iOS das evtl. ab, dann beim nächsten Tippen
+      if (r && r["catch"]) { r["catch"](function () {}); }
+    }
+  }
+
   /* ---------------- Start ---------------- */
   function start() {
     bind();
+    initWake();
     loadPhotos();
     setInterval(loadPhotos, 30 * 60000);
     tickClock();
@@ -414,11 +469,15 @@
     loadCalendar();
     setInterval(loadCalendar, (C.kalenderAlleMinuten || 5) * 60000);
     setInterval(nextPhoto, (C.bildWechselMinuten || 10) * 60000);
-    // Alle 6 Stunden komplett neu laden (holt neue Version der Seite, hält Safari frisch),
-    // aber nur in der Always-On-Ansicht
+    // Einmal am Tag zu Beginn der Ruhezeit neu laden (holt neue Version der Seite).
+    // Nicht tagsüber, weil danach erst wieder getippt werden müsste, um wach zu bleiben.
+    var geladen = new Date().getTime();
     setInterval(function () {
-      if ($("calendar").className.match(/hidden/)) { window.location.reload(); }
-    }, 6 * 3600000);
+      if (istRuhezeit() && new Date().getTime() - geladen > 3 * 3600000 &&
+          $("calendar").className.match(/hidden/)) {
+        window.location.reload();
+      }
+    }, 60000);
   }
 
   start();

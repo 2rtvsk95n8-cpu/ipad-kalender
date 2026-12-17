@@ -21,6 +21,12 @@ var CONFIG = {
   // Wie viele kommende Termine in der Always-On-Ansicht stehen (0 = keine)
   anzahlNaechsteTermine: 3,
 
+  // Ruhezeit: In dieser Zeit hält die Seite das iPad nicht mehr wach,
+  // es sperrt sich dann nach der eingestellten Auto-Sperre (z. B. 2 Minuten).
+  // Morgens mit der Home-Taste wecken und einmal auf den Bildschirm tippen.
+  ruheVon: "23:00",
+  ruheBis: "06:30",
+
   // Nachts wird das Bild abgedunkelt (Stunden, 24h-Format)
   nachtVon: 22,
   nachtBis: 6,
