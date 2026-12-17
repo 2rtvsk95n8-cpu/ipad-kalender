@@ -456,6 +456,25 @@
     }
   }
 
+  /* ---------------- Einstellungen neu laden ---------------- */
+  // config.js regelmäßig frisch holen (am Zwischenspeicher vorbei), damit Änderungen
+  // wie die Ruhezeit ohne Neustart der App greifen.
+  function reloadConfig() {
+    var x = new XMLHttpRequest();
+    x.open("GET", "config.js?_=" + new Date().getTime(), true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4 || x.status !== 200) { return; }
+      try {
+        var neu = new Function(x.responseText + "\n;return CONFIG;")();
+        if (neu && typeof neu === "object") {
+          for (var k in neu) { if (neu.hasOwnProperty(k)) { C[k] = neu[k]; } }
+          pruefeWake();
+        }
+      } catch (e) { /* fehlerhafte config.js ignorieren */ }
+    };
+    x.send();
+  }
+
   /* ---------------- Start ---------------- */
   function start() {
     bind();
@@ -468,6 +487,7 @@
     setInterval(loadWeather, (C.wetterAlleMinuten || 15) * 60000);
     loadCalendar();
     setInterval(loadCalendar, (C.kalenderAlleMinuten || 5) * 60000);
+    setInterval(reloadConfig, 3 * 60000);
     setInterval(nextPhoto, (C.bildWechselMinuten || 10) * 60000);
     // Einmal am Tag zu Beginn der Ruhezeit neu laden (holt neue Version der Seite).
     // Nicht tagsüber, weil danach erst wieder getippt werden müsste, um wach zu bleiben.
