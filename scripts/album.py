@@ -25,9 +25,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
-MAX_W, MAX_H = 2048, 2048   # iPad Air 1: 2048 x 1536 Pixel
+SCREEN_W, SCREEN_H = 2048, 1536   # iPad Air 1 im Querformat
+# Seitenverhältnisse, die ohne Rand bildschirmfüllend gezeigt werden (4:3 = 1,33, 3:2 = 1,5)
+RATIO_MIN, RATIO_MAX = 1.25, 1.55
+VERSION = "v2"  # erhöhen, wenn sich die Bildaufbereitung ändert (lädt alles neu)
 MAX_FOTOS = int(os.environ.get("MAX_FOTOS", "300"))
 TIMEOUT = 60
 CK = "https://ckdatabasews.icloud.com/database/1/com.apple.photos.cloud/production"
@@ -177,9 +180,32 @@ def sharedstreams_fotos(token):
 
 
 def verkleinern(raw):
+    """Bild für das Querformat-Display (2048 x 1536) aufbereiten.
+
+    Querformatfotos, die ungefähr 4:3 oder 3:2 sind, füllen den Bildschirm
+    (am Rand wird nur wenig abgeschnitten). Hochformat-, quadratische und
+    Panoramafotos werden vollständig gezeigt; der freie Rand wird mit einer
+    unscharfen, abgedunkelten Version desselben Fotos gefüllt.
+    """
     img = Image.open(io.BytesIO(raw))
     img = ImageOps.exif_transpose(img).convert("RGB")
-    img.thumbnail((MAX_W, MAX_H), Image.LANCZOS)
+    ratio = img.width / img.height
+    if RATIO_MIN <= ratio <= RATIO_MAX:
+        return jpeg(ImageOps.fit(img, (SCREEN_W, SCREEN_H), Image.LANCZOS))
+
+    # Hintergrund: klein rechnen, weichzeichnen, abdunkeln, wieder vergrößern
+    bg = ImageOps.fit(img, (SCREEN_W // 8, SCREEN_H // 8), Image.BILINEAR)
+    bg = bg.filter(ImageFilter.GaussianBlur(6))
+    bg = ImageEnhance.Brightness(bg).enhance(0.55)
+    bg = bg.resize((SCREEN_W, SCREEN_H), Image.BICUBIC)
+
+    fg = img.copy()
+    fg.thumbnail((SCREEN_W, SCREEN_H), Image.LANCZOS)
+    bg.paste(fg, ((SCREEN_W - fg.width) // 2, (SCREEN_H - fg.height) // 2))
+    return jpeg(bg)
+
+
+def jpeg(img):
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=82, progressive=True)
     return buf.getvalue()
@@ -212,7 +238,7 @@ def main():
     fotos = fotos[-MAX_FOTOS:]
     namen, neu = [], 0
     for fid, url in fotos:
-        name = hashlib.sha1(fid.encode()).hexdigest()[:16] + ".jpg"
+        name = hashlib.sha1((VERSION + fid).encode()).hexdigest()[:16] + ".jpg"
         cpath = os.path.join(cache, name)
         if not os.path.exists(cpath):
             try:
