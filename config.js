@@ -24,7 +24,7 @@ var CONFIG = {
   // Ruhezeit: In dieser Zeit hält die Seite das iPad nicht mehr wach,
   // es sperrt sich dann nach der eingestellten Auto-Sperre (z. B. 2 Minuten).
   // Morgens mit der Home-Taste wecken und einmal auf den Bildschirm tippen.
-  ruheVon: "20:30",
+  ruheVon: "20:45",
   ruheBis: "06:30",
 
   // Diagnose-Zeile oben links anzeigen (true = an, false = aus)

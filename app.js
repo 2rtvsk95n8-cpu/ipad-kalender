@@ -502,6 +502,20 @@
     x.send();
   }
 
+  /* ---------------- Neue Version der Seite erkennen ---------------- */
+  // Die Home-Bildschirm-App hält alte Dateien gern fest. Ist auf GitHub eine neue
+  // Version veröffentlicht, lädt die Seite sich mit neuer Adresse komplett neu.
+  function pruefeVersion() {
+    var mein = window.BUILD_ID;
+    if (!mein || mein === "BUILD") { return; }
+    getJSON("version.json", function (d) {
+      if (d && d.v && d.v !== mein && $("calendar").className.match(/hidden/)) {
+        var key = getParam("k") || "";
+        window.location.replace(window.location.pathname + "?k=" + encodeURIComponent(key) + "&v=" + encodeURIComponent(d.v));
+      }
+    });
+  }
+
   /* ---------------- Start ---------------- */
   function start() {
     bind();
@@ -515,6 +529,8 @@
     loadCalendar();
     setInterval(loadCalendar, (C.kalenderAlleMinuten || 5) * 60000);
     setInterval(reloadConfig, 3 * 60000);
+    setInterval(pruefeVersion, 3 * 60000);
+    setTimeout(pruefeVersion, 5000);
     setInterval(nextPhoto, (C.bildWechselMinuten || 10) * 60000);
     // Einmal am Tag zu Beginn der Ruhezeit neu laden (holt neue Version der Seite).
     // Nicht tagsüber, weil danach erst wieder getippt werden müsste, um wach zu bleiben.
