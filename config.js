@@ -28,7 +28,7 @@ var CONFIG = {
   ruheBis: "06:30",
 
   // Diagnose-Zeile oben links anzeigen (true = an, false = aus)
-  diagnose: true,
+  diagnose: false,
 
   // Nachts wird das Bild abgedunkelt (Stunden, 24h-Format)
   nachtVon: 22,

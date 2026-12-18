@@ -413,7 +413,31 @@
     return (+p[0]) * 60 + (+p[1] || 0);
   }
 
+  // Schalter unten rechts: Ruhemodus (nächtliche Sperre) an oder aus, wird auf dem iPad gespeichert
+  function ruheAktiv() {
+    try { return window.localStorage.getItem("ruheAktiv") !== "0"; } catch (e) { return true; }
+  }
+
+  function zeigeRuheSchalter() {
+    var el = $("ruhe-schalter");
+    if (ruheAktiv()) {
+      el.className = "ruhe-schalter an";
+      el.innerHTML = "&#9790; " + esc(C.ruheVon || "") + "–" + esc(C.ruheBis || "");
+    } else {
+      el.className = "ruhe-schalter";
+      el.innerHTML = "&#9790; aus";
+    }
+  }
+
+  function toggleRuhe(e) {
+    if (e) { e.stopPropagation(); }
+    try { window.localStorage.setItem("ruheAktiv", ruheAktiv() ? "0" : "1"); } catch (err) { /* egal */ }
+    zeigeRuheSchalter();
+    pruefeWake();
+  }
+
   function istRuhezeit() {
+    if (!ruheAktiv()) { return false; }
     if (!C.ruheVon || !C.ruheBis) { return false; }
     var now = new Date();
     var m = now.getHours() * 60 + now.getMinutes();
@@ -439,6 +463,8 @@
       if (wakeVideo.currentTime > 0.5) { wakeVideo.currentTime = Math.random() * 0.4; }
     }, false);
     document.body.appendChild(wakeVideo);
+    $("ruhe-schalter").addEventListener("click", toggleRuhe, false);
+    zeigeRuheSchalter();
     // Bei jeder Berührung: wach halten, wenn keine Ruhezeit ist
     document.addEventListener("touchend", pruefeWake, false);
     document.addEventListener("click", pruefeWake, false);
@@ -495,6 +521,7 @@
         if (neu && typeof neu === "object") {
           for (var k in neu) { if (neu.hasOwnProperty(k)) { C[k] = neu[k]; } }
           configGeladen = new Date();
+          zeigeRuheSchalter();
           pruefeWake();
         }
       } catch (e) { /* fehlerhafte config.js ignorieren */ }
