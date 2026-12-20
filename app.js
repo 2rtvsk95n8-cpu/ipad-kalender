@@ -17,7 +17,6 @@
   var viewMonth = null;     // Date (1. des angezeigten Monats)
   var selectedDay = null;   // Date (Mitternacht)
   var idleTimer = null;
-  var photoIndex = 0;
 
   function $(id) { return document.getElementById(id); }
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
@@ -89,14 +88,74 @@
     return albumFotos.length ? albumFotos : (C.bilder && C.bilder.length ? C.bilder : ["photos/bild1.jpg"]);
   }
 
-  function showPhoto() {
+  // Reihenfolge: alle Bilder einmal in zufälliger Reihenfolge, erst dann wieder von vorn.
+  // Die Warteschlange wird auf dem iPad gespeichert und übersteht Neustarts der App.
+  var queue = [];
+
+  function speichereQueue() {
+    try { window.localStorage.setItem("bildQueue", JSON.stringify({ q: queue, cur: aktuellesBild })); } catch (e) { /* egal */ }
+  }
+
+  function ladeQueue() {
+    try {
+      var d = JSON.parse(window.localStorage.getItem("bildQueue") || "null");
+      if (d && d.q) { queue = d.q; return d.cur || ""; }
+    } catch (e) { /* egal */ }
+    return "";
+  }
+
+  function mischen(arr) {
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+
+  // Warteschlange an die aktuelle Bilderliste anpassen (gelöschte raus, neue rein)
+  function abgleichen(list, cur) {
+    var vorhanden = {}, inQueue = {}, i, neu = [];
+    for (i = 0; i < list.length; i++) { vorhanden[list[i]] = true; }
+    var q = [];
+    for (i = 0; i < queue.length; i++) {
+      if (vorhanden[queue[i]] && !inQueue[queue[i]]) { q.push(queue[i]); inQueue[queue[i]] = true; }
+    }
+    // Neue Fotos (noch nie gesehen) kommen zufällig verteilt in die laufende Runde
+    var bekannt = {};
+    try { bekannt = JSON.parse(window.localStorage.getItem("bildBekannt") || "{}") || {}; } catch (e) { bekannt = {}; }
+    var leer = true;
+    for (var k in bekannt) { if (bekannt.hasOwnProperty(k)) { leer = false; break; } }
+    for (i = 0; i < list.length; i++) {
+      if (!bekannt[list[i]] && !inQueue[list[i]] && list[i] !== cur) { neu.push(list[i]); }
+    }
+    if (!leer) {
+      for (i = 0; i < neu.length; i++) { q.splice(Math.floor(Math.random() * (q.length + 1)), 0, neu[i]); }
+    } else {
+      q = []; // erster Start: neue Runde
+    }
+    var b2 = {};
+    for (i = 0; i < list.length; i++) { b2[list[i]] = true; }
+    try { window.localStorage.setItem("bildBekannt", JSON.stringify(b2)); } catch (e) { /* egal */ }
+    queue = q;
+  }
+
+  function naechstesBild() {
     var list = photoList();
-    var src = list[photoIndex % list.length];
-    if (src === aktuellesBild) { return; }
+    if (!queue.length) {
+      queue = mischen(list.slice(0));
+      // nicht dasselbe Bild zweimal hintereinander beim Rundenwechsel
+      if (queue.length > 1 && queue[0] === aktuellesBild) { queue.push(queue.shift()); }
+    }
+    return queue.shift();
+  }
+
+  function zeigeBild(src) {
+    if (!src || src === aktuellesBild) { return; }
     var a = $("photo"), b = $("photo2");
     if (!aktuellesBild) {
       a.style.backgroundImage = "url('" + src + "')";
       aktuellesBild = src;
+      speichereQueue();
       return;
     }
     // Erst laden, dann überblenden (kein schwarzes Bild beim Wechsel)
@@ -111,28 +170,39 @@
           b.className = "photo hidden";
         }, 2200);
       }, 50);
-      aktuellesBild = src;
     };
     img.src = src;
+    aktuellesBild = src;
+    speichereQueue();
   }
-  function nextPhoto() { photoIndex++; showPhoto(); }
+
+  function nextPhoto() { zeigeBild(naechstesBild()); }
+
+  var bilderGestartet = false;
 
   function loadPhotos() {
     var key = getParam("k");
-    if (!key) { showPhoto(); return; }
+    var fertig = function () {
+      if (!bilderGestartet) {
+        bilderGestartet = true;
+        var cur = ladeQueue();
+        abgleichen(photoList(), cur);
+        var list = photoList(), ok = false;
+        for (var i = 0; i < list.length; i++) { if (list[i] === cur) { ok = true; } }
+        zeigeBild(ok ? cur : naechstesBild()); // nach Neustart beim zuletzt gezeigten Bild weitermachen
+      } else {
+        abgleichen(photoList(), aktuellesBild);
+        speichereQueue();
+      }
+    };
+    if (!key) { fertig(); return; }
     var dir = "data/" + encodeURIComponent(key) + "/";
     getJSON(dir + "photos.json", function (names) {
       var list = [];
       for (var i = 0; i < names.length; i++) { list.push(dir + names[i]); }
-      var erstes = !albumFotos.length;
       albumFotos = list;
-      if (erstes) {
-        photoIndex = list.length ? Math.floor(Math.random() * list.length) : 0;
-      }
-      showPhoto();
-    }, function () {
-      showPhoto(); // alte Liste bzw. config.js-Bilder weiter nutzen
-    });
+      fertig();
+    }, fertig);
   }
 
   /* ---------------- Wetter (Open-Meteo) ---------------- */

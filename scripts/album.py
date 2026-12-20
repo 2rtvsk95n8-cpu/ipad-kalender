@@ -231,7 +231,7 @@ def main():
         namen = sorted(os.listdir(cache))
         for name in namen:
             shutil.copyfile(os.path.join(cache, name), os.path.join(ziel, name))
-        random.shuffle(namen)
+        namen.sort()  # feste Reihenfolge; gemischt wird auf dem iPad
         with open(os.path.join(ziel, "photos.json"), "w") as f:
             json.dump(namen, f)
         return
@@ -260,7 +260,7 @@ def main():
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
             f.write(f"changed={1 if (neu or geloescht) else 0}\n")
-    random.shuffle(namen)
+    namen.sort()  # feste Reihenfolge; gemischt wird auf dem iPad
     with open(os.path.join(ziel, "photos.json"), "w") as f:
         json.dump(namen, f)
     print(f"{len(namen)} Fotos im Album, {neu} neu geladen")
