@@ -260,6 +260,43 @@
     });
   }
 
+  /* ---------------- Eigene Wetterstation (Homematic IP) ---------------- */
+  // Messwerte legt die GitHub Action etwa alle 15 Minuten unter dem geheimen Schlüssel ab.
+  var station = null;
+  var STATION_MAX_ALTER = 90 * 60000; // ältere Werte nicht mehr zeigen
+
+  function komma(n) { return n.toFixed(1).replace(".", ","); }
+
+  function renderStation() {
+    var s = station, html = "";
+    if (s && C.stationName && new Date().getTime() - s.stand < STATION_MAX_ALTER) {
+      html = "<span>" + esc(C.stationName) + " <b>" + komma(s.temp) + "°</b></span>";
+      if (s.feuchte != null) { html += "<span>" + Math.round(s.feuchte) + " %</span>"; }
+      if (s.wind != null) {
+        var r = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"];
+        html += "<span>Wind " + Math.round(s.wind) + " km/h" +
+          (s.windrichtung != null && s.wind > 0 ? " " + r[Math.round(s.windrichtung / 45) % 8] : "") +
+          (s.sturm ? " (Sturm)" : "") + "</span>";
+      }
+      if (s.regenHeute != null) {
+        html += "<span>" + (s.regnet ? "Es regnet, heute " : "Regen heute ") + komma(s.regenHeute) + " mm</span>";
+      }
+      if (s.sonneHeute != null) {
+        html += "<span>Sonne " + Math.floor(s.sonneHeute / 60) + ":" + pad(Math.round(s.sonneHeute) % 60) + " h</span>";
+      }
+    }
+    $("station").innerHTML = html;
+  }
+
+  function loadStation() {
+    var key = getParam("k");
+    if (!key) { return; }
+    getJSON("data/" + encodeURIComponent(key) + "-station.json", function (d) {
+      if (d && typeof d.temp === "number") { station = d; }
+      renderStation();
+    }, renderStation); // Abruf fehlgeschlagen: letzte Werte zeigen, bis sie zu alt sind
+  }
+
   /* ---------------- Kalenderdaten ---------------- */
   function parseDay(s) { // "YYYY-MM-DD" -> lokale Mitternacht
     var p = s.split("-");
@@ -623,6 +660,8 @@
     setInterval(tickClock, 1000);
     loadWeather();
     setInterval(loadWeather, (C.wetterAlleMinuten || 15) * 60000);
+    loadStation();
+    setInterval(loadStation, 5 * 60000);
     loadCalendar();
     setInterval(loadCalendar, (C.kalenderAlleMinuten || 5) * 60000);
     setInterval(reloadConfig, 3 * 60000);

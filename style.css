@@ -77,6 +77,13 @@ html, body {
 .weather .temp { font-size: 44px; font-weight: 400; vertical-align: middle; margin-right: 16px; }
 .weather .desc { vertical-align: middle; }
 .weather .small { font-size: 22px; opacity: 0.85; margin-left: 14px; vertical-align: middle; }
+.station {
+  margin-top: 10px;
+  font-size: 22px;
+  font-weight: 300;
+}
+.station b { font-weight: 500; }
+.station span { margin-right: 20px; white-space: nowrap; display: inline-block; }
 .forecast {
   margin-top: 10px;
   font-size: 20px;

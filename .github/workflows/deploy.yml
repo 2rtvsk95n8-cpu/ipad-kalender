@@ -66,6 +66,18 @@ jobs:
           ICAL_URL: ${{ secrets.ICAL_URL }}
         run: python scripts/ics2json.py "_site/data/${DATA_KEY}.json"
 
+      - name: Wetterstation (Homematic IP) abrufen
+        # Erst aktiv, wenn einmal gekoppelt wurde. Fehler halten den Kalender nicht auf.
+        if: hashFiles('homematic.enc') != ''
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          HMIP_SGTIN: ${{ secrets.HMIP_SGTIN }}
+          ICAL_URL: ${{ secrets.ICAL_URL }}
+        run: |
+          pip install -q -r scripts/requirements-homematic.txt
+          python scripts/homematic.py abrufen homematic.enc "_site/data/${DATA_KEY}-station.json"
+
       - name: Foto-Cache laden
         uses: actions/cache/restore@v4
         with:
