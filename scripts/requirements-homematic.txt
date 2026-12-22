@@ -1,0 +1,2 @@
+homematicip==2.24.0
+cryptography>=44,<47

@@ -27,6 +27,16 @@ Die Action holt die Fotos bei jedem Lauf, verkleinert sie auf iPad-Größe und v
 
 Apple bietet dafür keine offizielle Schnittstelle. Wenn das Album einmal nicht abrufbar ist, zeigt die Seite die zuletzt geladenen Fotos weiter. Ohne Album werden die Bilder aus `config.js` (Ordner `photos/`) genutzt.
 
+## Eigene Wetterstation (Homematic IP)
+
+Unter dem Wetter erscheinen die Messwerte der eigenen Wetterstation (HmIP-SWO-B, -PL, -PR oder Außensensor HmIP-STHO). Das geht mit Access Point oder Home Control Unit, die mit der Homematic-IP-Cloud verbunden sind, nicht mit einer CCU.
+
+1. Repository-Secret `HMIP_SGTIN` anlegen: die SGTIN steht auf der Rückseite des Geräts (24 Zeichen, Bindestriche egal). Falls in der Homematic-IP-App eine PIN vergeben ist, zusätzlich `HMIP_PIN`.
+2. Actions → „Homematic IP koppeln (einmalig)“ → Run workflow. Bei der Home Control Unit vorher die Taste oben drücken.
+3. Innerhalb von 5 Minuten die blau leuchtende Taste am Access Point drücken.
+
+Der Zugang erlaubt technisch die Steuerung der ganzen Anlage. Er liegt deshalb nur verschlüsselt im Repository (`homematic.enc`, Schlüssel aus `ICAL_URL` und `HMIP_SGTIN`); gelesen werden nur die Wetterwerte. Nach einer Änderung dieser Secrets neu koppeln. Zum Widerrufen den Zugang „iPad-Kalender“ in der Homematic-IP-App löschen. Die Schnittstelle ist inoffiziell; fällt sie aus, verschwindet nur diese Zeile (nach 90 Minuten).
+
 ## iPad einrichten
 
 1. Seite in Safari öffnen → **Teilen** → **Zum Home-Bildschirm**. Danach immer über das neue Symbol starten (Vollbild ohne Browserleiste).
