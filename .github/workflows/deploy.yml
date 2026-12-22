@@ -38,6 +38,7 @@ jobs:
           mkdir -p _site/data
           cp index.html app.js config.js style.css icon.png nosleep.mp4 _site/
           cp -r photos _site/
+          if [ -f klingel.json ]; then cp klingel.json _site/; fi
           touch _site/.nojekyll
           # Neue Version erzwingen, damit Safari keine alten Dateien nutzt
           sed -i "s/?v=BUILD/?v=${GITHUB_SHA::8}/g; s/BUILD_ID = \"BUILD\"/BUILD_ID = \"${GITHUB_SHA::7}\"/" _site/index.html

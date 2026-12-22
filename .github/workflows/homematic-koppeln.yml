@@ -45,3 +45,4 @@ jobs:
           git pull --rebase origin main
           git push origin HEAD:main
           gh workflow run deploy.yml --ref main
+          gh workflow run klingel.yml --ref main

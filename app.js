@@ -297,6 +297,103 @@
     }, renderStation); // Abruf fehlgeschlagen: letzte Werte zeigen, bis sie zu alt sind
   }
 
+  /* ---------------- Klingel (Homematic IP über den Klingel-Dienst) ---------------- */
+  // klingel.json nennt die Adresse des Cloudflare Workers (klingel/worker.js). Er schaltet
+  // und führt den Timer, deshalb geht die Klingel auch bei schlafendem iPad wieder an.
+  var klingelUrl = "";
+  var klingel = null;          // {klingel: "an"|"aus", bis: ms|null, erreichbar}
+  var klingelStand = 0;        // wann zuletzt erfolgreich gelesen
+  var klingelFehler = "";
+  var klingelLaeuft = false;   // Schaltbefehl unterwegs
+  var klingelNr = 0;           // Antworten auf überholte Abfragen verwerfen
+  var KLINGEL_MAX_ALTER = 6 * 60000;
+
+  function klingelBekannt() {
+    return !!klingel && new Date().getTime() - klingelStand < KLINGEL_MAX_ALTER;
+  }
+
+  function renderKlingel() {
+    if (!klingelUrl) { return; }
+    var bekannt = klingelBekannt(), an = bekannt && klingel.klingel === "an", text;
+    if (klingelLaeuft) { text = "wird geschaltet …"; }
+    else if (klingelFehler) { text = klingelFehler; }
+    else if (!bekannt) { text = klingelStand ? "Stand unbekannt" : "wird abgefragt …"; }
+    else if (!klingel.erreichbar) { text = "Schalter nicht erreichbar"; }
+    else if (an) { text = "eingeschaltet"; }
+    else if (klingel.bis) { text = "aus bis " + hm(new Date(klingel.bis)) + " Uhr"; }
+    else { text = "ausgeschaltet"; }
+    $("klingel-status").innerHTML = esc(text);
+    $("klingel").className = "klingel" + (bekannt ? (an ? " an" : " aus") : "") + (klingelLaeuft ? " laeuft" : "");
+  }
+
+  function klingelAnfrage(befehl) {
+    var nr = ++klingelNr, x = new XMLHttpRequest();
+    x.open(befehl ? "POST" : "GET", klingelUrl, true);
+    x.setRequestHeader("Authorization", "Bearer " + getParam("k"));
+    if (befehl) { x.setRequestHeader("Content-Type", "application/json"); }
+    x.timeout = 45000;
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4 || nr !== klingelNr) { return; }
+      var d = null;
+      try { d = JSON.parse(x.responseText); } catch (e) { /* unten behandelt */ }
+      klingelLaeuft = false;
+      if (x.status === 200 && d && d.klingel) {
+        klingel = d;
+        klingelStand = new Date().getTime();
+        klingelFehler = "";
+      } else if (befehl) {
+        // Ob der Befehl noch ankam, ist offen: nichts behaupten, sondern gleich nachsehen
+        klingelStand = 1;
+        klingelFehler = (d && d.fehler) || "Keine Verbindung";
+      } else if (!klingelBekannt()) {
+        klingelFehler = (d && d.fehler) || "Keine Verbindung";
+      }
+      renderKlingel();
+      // Nach dem Schalten den echten Stand bei Homematic nachlesen
+      if (befehl) { setTimeout(ladeKlingel, 25000); }
+    };
+    x.send(befehl ? JSON.stringify(befehl) : null);
+  }
+
+  function ladeKlingel() {
+    if (!klingelUrl || klingelLaeuft) { return; }
+    klingelAnfrage(null);
+  }
+
+  function stelleKlingel(befehl) {
+    if (!klingelUrl || klingelLaeuft) { return; }
+    klingelLaeuft = true;
+    klingelAnfrage(befehl);
+    renderKlingel();
+  }
+
+  function initKlingel() {
+    if (!getParam("k")) { return; }
+    $("klingel").addEventListener("click", function (e) { e.stopPropagation(); }, false); // nicht den Kalender öffnen
+    $("klingel-kopf").addEventListener("click", function () {
+      if (!klingelBekannt()) { klingelFehler = ""; ladeKlingel(); renderKlingel(); return; }
+      stelleKlingel({ klingel: klingel.klingel === "an" ? "aus" : "an" });
+    }, false);
+    $("klingel-1").addEventListener("click", function () { stelleKlingel({ klingel: "aus", stunden: 1 }); }, false);
+    $("klingel-2").addEventListener("click", function () { stelleKlingel({ klingel: "aus", stunden: 2 }); }, false);
+    setInterval(function () { if (!document.hidden) { ladeKlingel(); } }, 2 * 60000);
+    setInterval(function () {
+      renderKlingel();
+      // Timer abgelaufen: neuen Stand gleich holen
+      if (klingel && klingel.bis && klingel.bis > klingelStand && new Date().getTime() > klingel.bis + 5000) { ladeKlingel(); }
+    }, 15000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) { ladeKlingel(); } }, false);
+    ladeKlingelAdresse();
+  }
+
+  function ladeKlingelAdresse() {
+    getJSON("klingel.json", function (d) {
+      if (d && d.url) { klingelUrl = d.url; renderKlingel(); ladeKlingel(); }
+    }, function (err) {
+      if (err !== "HTTP 404") { setTimeout(ladeKlingelAdresse, 60000); } // 404 = Dienst nicht eingerichtet
+    });
+  }
+
   /* ---------------- Kalenderdaten ---------------- */
   function parseDay(s) { // "YYYY-MM-DD" -> lokale Mitternacht
     var p = s.split("-");
@@ -662,6 +759,7 @@
     setInterval(loadWeather, (C.wetterAlleMinuten || 15) * 60000);
     loadStation();
     setInterval(loadStation, 5 * 60000);
+    initKlingel();
     loadCalendar();
     setInterval(loadCalendar, (C.kalenderAlleMinuten || 5) * 60000);
     setInterval(reloadConfig, 3 * 60000);

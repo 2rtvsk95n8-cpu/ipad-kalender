@@ -1,0 +1,80 @@
+name: Klingel-Dienst einrichten
+
+# Veröffentlicht den Cloudflare Worker aus klingel/, der den Homematic-Schalter
+# "Klingel" bedient. Läuft bei Änderungen daran oder von Hand (Run workflow).
+
+on:
+  push:
+    branches: [main]
+    paths: ["klingel/**", "scripts/klingel.py", ".github/workflows/klingel.yml"]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: klingel
+
+jobs:
+  einrichten:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Sind die Cloudflare-Secrets da?
+        id: bereit
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ja=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Secrets CLOUDFLARE_API_TOKEN und CLOUDFLARE_ACCOUNT_ID fehlen noch"
+          fi
+
+      - if: steps.bereit.outputs.ja
+        uses: actions/checkout@v5
+
+      - if: steps.bereit.outputs.ja
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Dienst veröffentlichen
+        if: steps.bereit.outputs.ja
+        env:
+          HMIP_SGTIN: ${{ secrets.HMIP_SGTIN }}
+          ICAL_URL: ${{ secrets.ICAL_URL }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          # Gleicher Schlüssel wie in deploy.yml
+          if [ -z "$DATA_KEY" ]; then
+            DATA_KEY=$(printf %s "$ICAL_URL" | tr -d '[:space:]' | sed 's#^https://#webcal://#' | sha256sum | cut -c1-24)
+          fi
+          echo "::add-mask::$DATA_KEY"
+          export DATA_KEY
+          pip install -q -r scripts/requirements-homematic.txt
+          python scripts/klingel.py adresse klingel.json
+          geheim="$RUNNER_TEMP/klingel-secrets.json"
+          trap 'rm -f "$geheim"' EXIT
+          python scripts/homematic.py dienst homematic.enc "$geheim"
+          npx --yes wrangler@4.177.0 deploy -c klingel/wrangler.toml --secrets-file "$geheim"
+          python scripts/klingel.py pruefen klingel.json
+
+      - name: Adresse speichern und Seite aktualisieren
+        if: steps.bereit.outputs.ja
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add klingel.json
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Adresse des Klingel-Dienstes"
+            git pull --rebase origin main
+            git push origin HEAD:main
+            gh workflow run deploy.yml --ref main
+          fi
