@@ -86,10 +86,13 @@ html, body {
 .station span { margin-right: 20px; white-space: nowrap; display: inline-block; }
 .forecast {
   margin-top: 10px;
-  font-size: 20px;
+  font-size: 20px; /* app.js verkleinert, falls nötig */
   opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
 }
-.forecast span { margin-right: 22px; white-space: nowrap; display: inline-block; }
+.forecast span { margin-right: 22px; display: inline-block; }
+.forecast span:last-child { margin-right: 0; }
 .upcoming {
   margin-top: 22px;
   font-size: 24px;
