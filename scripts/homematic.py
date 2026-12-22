@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Homematic IP: einmalig koppeln und Messwerte der Wetterstation holen.
+"""Homematic IP: einmalig koppeln, Messwerte der Wetterstation holen, Klingel-Dienst versorgen.
 
 Aufruf:  python scripts/homematic.py koppeln homematic.enc
          python scripts/homematic.py abrufen homematic.enc AUSGABE.json
+         python scripts/homematic.py dienst homematic.enc SECRETS.json
 
-Umgebung: HMIP_SGTIN (Access Point/HCU), HMIP_PIN (nur falls vergeben), ICAL_URL.
+Umgebung: HMIP_SGTIN (Access Point/HCU), HMIP_PIN (nur falls vergeben), ICAL_URL,
+DATA_KEY (nur für "dienst").
 
 Der Zugangsschlüssel (Token) entsteht erst beim Koppeln. Er wird verschlüsselt in
 homematic.enc abgelegt; der Schlüssel dafür wird aus den Secrets ICAL_URL und
@@ -145,6 +147,13 @@ async def abrufen(pfad: str, ausgabe: str) -> None:
     print("Messwerte der Wetterstation geschrieben")
 
 
+def dienst(pfad: str, ausgabe: str) -> None:
+    """Schreibt die Secrets für den Cloudflare Worker (klingel/worker.js) in eine Datei."""
+    geheim = {"HMIP_TOKEN": lade_token(pfad), "HMIP_SGTIN": sgtin(), "SCHLUESSEL": os.environ["DATA_KEY"]}
+    with open(os.open(ausgabe, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(geheim, f)
+
+
 def main() -> None:
     logging.disable(logging.CRITICAL)  # Bibliothek soll nichts ins öffentliche Log schreiben
     args = sys.argv[1:]
@@ -153,8 +162,10 @@ def main() -> None:
             asyncio.run(koppeln(args[1]))
         elif len(args) == 3 and args[0] == "abrufen":
             asyncio.run(abrufen(args[1], args[2]))
+        elif len(args) == 3 and args[0] == "dienst":
+            dienst(args[1], args[2])
         else:
-            sys.exit("Aufruf: homematic.py koppeln DATEI | abrufen DATEI AUSGABE.json")
+            sys.exit("Aufruf: homematic.py koppeln DATEI | abrufen DATEI AUSGABE.json | dienst DATEI SECRETS.json")
     except Exception as e:  # nur die Art des Fehlers nennen, Details könnten Zugangsdaten enthalten
         sys.exit(f"::error::Homematic IP: {type(e).__name__}")
 

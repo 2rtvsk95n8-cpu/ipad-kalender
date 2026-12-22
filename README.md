@@ -35,7 +35,17 @@ Unter dem Wetter erscheinen die Messwerte der eigenen Wetterstation (HmIP-SWO-B,
 2. Actions → „Homematic IP koppeln (einmalig)“ → Run workflow. Bei der Home Control Unit vorher die Taste oben drücken.
 3. Innerhalb von 5 Minuten die blau leuchtende Taste am Access Point drücken.
 
-Der Zugang erlaubt technisch die Steuerung der ganzen Anlage. Er liegt deshalb nur verschlüsselt im Repository (`homematic.enc`, Schlüssel aus `ICAL_URL` und `HMIP_SGTIN`); gelesen werden nur die Wetterwerte. Nach einer Änderung dieser Secrets neu koppeln. Zum Widerrufen den Zugang „iPad-Kalender“ in der Homematic-IP-App löschen. Die Schnittstelle ist inoffiziell; fällt sie aus, verschwindet nur diese Zeile (nach 90 Minuten).
+Der Zugang erlaubt technisch die Steuerung der ganzen Anlage. Er liegt deshalb nur verschlüsselt im Repository (`homematic.enc`, Schlüssel aus `ICAL_URL` und `HMIP_SGTIN`); genutzt werden nur die Wetterwerte und der Klingel-Schalter. Nach einer Änderung dieser Secrets neu koppeln. Zum Widerrufen den Zugang „iPad-Kalender“ in der Homematic-IP-App löschen. Die Schnittstelle ist inoffiziell; fällt sie aus, verschwindet nur diese Zeile (nach 90 Minuten).
+
+## Klingel schalten (Homematic IP)
+
+Oben rechts steht ein Schalter für den Homematic-IP-Schalter „Klingel“ mit „1 Std. aus“ und „2 Std. aus“. Die Logik ist umgekehrt: Homematic „An“ bedeutet Klingel aus. Geschaltet wird über einen kleinen Cloudflare Worker (`klingel/worker.js`, kostenloser Tarif). Dort läuft auch der Timer, das iPad darf dabei schlafen. Klappt das Einschalten nach Ablauf nicht, versucht der Dienst es jede Minute erneut.
+
+1. Homematic IP koppeln wie oben beschrieben.
+2. Secrets `CLOUDFLARE_API_TOKEN` (Vorlage „Edit Cloudflare Workers“) und `CLOUDFLARE_ACCOUNT_ID` anlegen.
+3. Actions → „Klingel-Dienst einrichten“ → Run workflow. Der Lauf prüft, ob der Schalter gefunden wird, und trägt die Adresse in `klingel.json` ein.
+
+Der Homematic-Zugang liegt dafür als Secret bei Cloudflare. Von außen lässt sich nur dieser eine Schalter bedienen, und nur mit dem Schlüssel aus der iPad-Adresse (`?k=…`). Wer diese Adresse kennt, kann also auch die Klingel schalten. Wird der Schalter in der Homematic-App umbenannt, findet ihn der Dienst nicht mehr.
 
 ## iPad einrichten
 
