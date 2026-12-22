@@ -223,6 +223,16 @@
     return map[code] || ["🌡", ""];
   }
 
+  // Vorhersage immer in einer Zeile: Schrift so weit verkleinern, bis alle Tage passen
+  function passeVorhersageAn() {
+    var el = $("forecast"), px = 20;
+    el.style.fontSize = px + "px";
+    while (px > 12 && el.scrollWidth > el.clientWidth) {
+      px--;
+      el.style.fontSize = px + "px";
+    }
+  }
+
   function loadWeather() {
     var url = "https://api.open-meteo.com/v1/forecast?latitude=" + C.breitengrad + "&longitude=" + C.laengengrad +
       "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m" +
@@ -248,12 +258,13 @@
           var dt = new Date(+p[0], +p[1] - 1, +p[2]);
           var name = i === 0 ? "Heute" : WT_KURZ[dt.getDay()];
           var rain = dl.precipitation_probability_max && dl.precipitation_probability_max[i] != null ?
-            " · " + dl.precipitation_probability_max[i] + " % ☂︎" : "";
+            " ☂︎ " + dl.precipitation_probability_max[i] + " %" : "";
           f += "<span>" + name + " " + wetterText(dl.weather_code[i])[0] + " " +
-            Math.round(dl.temperature_2m_min[i]) + "° / " + Math.round(dl.temperature_2m_max[i]) + "°" + rain + "</span>";
+            Math.round(dl.temperature_2m_min[i]) + "°/" + Math.round(dl.temperature_2m_max[i]) + "°" + rain + "</span>";
         }
       }
       $("forecast").innerHTML = f;
+      passeVorhersageAn();
     }, function () {
       // Alte Anzeige stehen lassen; nur wenn noch nichts da ist, Hinweis zeigen
       if (!$("weather").innerHTML) { $("weather").innerHTML = '<span class="small">Wetter nicht verfügbar</span>'; }
@@ -557,6 +568,7 @@
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
     $("calendar").className = "view hidden";
     $("ambient").className = "view";
+    passeVorhersageAn(); // ausgeblendet lässt sich die Breite nicht messen
   }
 
   function shiftMonth(n) {
@@ -756,6 +768,7 @@
     tickClock();
     setInterval(tickClock, 1000);
     loadWeather();
+    window.addEventListener("resize", passeVorhersageAn, false);
     setInterval(loadWeather, (C.wetterAlleMinuten || 15) * 60000);
     loadStation();
     setInterval(loadStation, 5 * 60000);
