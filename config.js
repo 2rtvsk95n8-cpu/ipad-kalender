@@ -10,7 +10,7 @@ var CONFIG = {
   laengengrad: 7.8086,
 
   // Name der eigenen Homematic-IP-Wetterstation in der Anzeige ("" = nicht anzeigen)
-  stationName: "Bei uns",
+  stationName: "Im Garten",
 
   // Hintergrundbilder kommen automatisch aus dem geteilten iCloud-Album
   // (Secret ALBUM_URL). Nur wenn dort keine Fotos sind, werden diese hier genutzt:
