@@ -20,11 +20,20 @@ import { DurableObject } from "cloudflare:workers";
 const LOOKUP = "https://lookup.homematic.com:48335/getHost";
 const NAME = "klingel";
 const SCHALTER = /SWITCH.*_CHANNEL$/;
-const ZUSTAND_GILT = 20000; // ms: so lange keine neue Abfrage bei Homematic
-const NOCHMAL = 60000;      // ms: Wiederholung, wenn das Einschalten nach dem Timer scheitert
+const MINUTE = 60000;
+// Homematic sperrt die ganze Anlage (auch die App), wenn sie zu oft abgefragt wird. Deshalb
+// fragt nur dieser Dienst, und das selten. Wie oft das iPad hier nachfragt, ist egal.
+const ZUSTAND_GILT = 15 * MINUTE;
+const NACHSEHEN = 20000;               // ms: nach dem Schalten einmal früher nachsehen
+const ZUSTAND_NOTFALLS = 60 * MINUTE;  // so alt darf der Stand sein, wenn Homematic nicht antwortet
+const PAUSE_FEHLER = 5 * MINUTE;       // nach einem Fehler keine Abfrage
+const PAUSE_DROSSELUNG = 30 * MINUTE;  // nach einer Drosselung keine Abfrage, dann jeweils doppelt so lang
+const PAUSE_MAX = 120 * MINUTE;
+const NOCHMAL = 5 * MINUTE;            // Wiederholung, wenn das Einschalten nach dem Timer scheitert
 const MAX_STUNDEN = 12;
 
-// Wetterstation: Auswahl und Feldnamen wie in scripts/homematic.py
+// Wetterstation: bestes Gerät zuerst. temp °C, feuchte %, wind km/h, windrichtung Grad,
+// regenHeute mm, sonneHeute Minuten; nicht jedes Modell liefert alles.
 const WETTER_KANAELE = ["WEATHER_SENSOR_PRO_CHANNEL", "WEATHER_SENSOR_PLUS_CHANNEL", "WEATHER_SENSOR_CHANNEL"];
 const AUSSENSENSOR = "TEMPERATURE_HUMIDITY_SENSOR_OUTDOOR";
 const WETTER_FELDER = {
@@ -50,6 +59,9 @@ function findeWetter(alles) {
 }
 
 class Fehler extends Error {}
+class Gedrosselt extends Fehler {
+  constructor() { super("Homematic bremst gerade, bitte später"); }
+}
 
 async function sha(verfahren, text) {
   return new Uint8Array(await crypto.subtle.digest(verfahren, new TextEncoder().encode(text)));
@@ -102,8 +114,6 @@ export class Klingel extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.schlange = Promise.resolve();
-    this.zuletzt = null; // {an, erreichbar, zeit}
-    this.wetter = null;  // letzte Messwerte der Wetterstation
   }
 
   // Immer nur ein Vorgang gleichzeitig, damit Timer und Tippen sich nicht überholen
@@ -117,7 +127,7 @@ export class Klingel extends DurableObject {
     try {
       return await this.nacheinander(arbeit);
     } catch (e) {
-      return { fehler: e instanceof Fehler ? e.message : "Homematic nicht erreichbar", wetter: this.wetter };
+      return { fehler: e instanceof Fehler ? e.message : "Homematic nicht erreichbar", wetter: await this.wetter() };
     }
   }
 
@@ -125,7 +135,7 @@ export class Klingel extends DurableObject {
     return this.sicher(async () => {
       const z = await this.zustand();
       // Von Hand (z. B. in der Homematic-App) wieder eingeschaltet: Timer ist hinfällig
-      if (z.an) await this.timerLoeschen();
+      if (z.an && z.gelesen) await this.timerLoeschen();
       return this.bericht(z);
     });
   }
@@ -145,14 +155,20 @@ export class Klingel extends DurableObject {
         try {
           await this.schalten(false);
         } catch (e) {
+          if (e instanceof Gedrosselt) {
+            // Sicher nicht ausgeführt: alles wie vorher
+            if (vorher) await this.timerStellen(vorher);
+            else await this.timerLoeschen();
+            throw e;
+          }
           // Antwort unklar? Nur zurücknehmen, wenn die Klingel nachweislich noch an ist.
-          const z = await this.zustand(true).catch(() => null);
+          const z = await this.abfragen().catch(() => null);
           if (z?.an) await this.timerLoeschen();
           else if (z && vorher) await this.timerStellen(vorher);
           throw e;
         }
       }
-      return this.bericht(this.zuletzt);
+      return this.bericht(await this.ctx.storage.get("stand"));
     });
   }
 
@@ -165,35 +181,83 @@ export class Klingel extends DurableObject {
           await this.ctx.storage.setAlarm(bis);
           return;
         }
+        // Erst schalten, kurz darauf nachsehen, ob die Klingel wirklich an ist
+        if (await this.ctx.storage.get("kontrolle")) {
+          const z = await this.abfragen();
+          if (z.an && z.erreichbar) return this.timerLoeschen();
+          await this.ctx.storage.delete("kontrolle");
+          throw new Fehler("Klingel ist noch stumm");
+        }
         await this.schalten(true);
-        await this.timerLoeschen();
+        await this.ctx.storage.put("kontrolle", true);
+        await this.ctx.storage.setAlarm(Date.now() + NACHSEHEN);
       });
     } catch (e) {
+      // Gibt nie auf, sonst bliebe die Klingel stumm
       await this.ctx.storage.setAlarm(Date.now() + NOCHMAL);
     }
   }
 
   async timerStellen(bis) {
+    await this.ctx.storage.delete("kontrolle");
     await this.ctx.storage.put("bis", bis);
     await this.ctx.storage.setAlarm(bis);
   }
 
   async timerLoeschen() {
-    await this.ctx.storage.delete("bis");
+    await this.ctx.storage.delete(["bis", "kontrolle"]);
     await this.ctx.storage.deleteAlarm();
   }
 
   async bericht(z) {
-    const bis = (await this.ctx.storage.get("bis")) || null;
-    return { klingel: z.an ? "an" : "aus", bis, erreichbar: z.erreichbar, wetter: this.wetter };
+    const bis = (!z.an && (await this.ctx.storage.get("bis"))) || null;
+    return { klingel: z.an ? "an" : "aus", bis, erreichbar: z.erreichbar, wetter: await this.wetter() };
+  }
+
+  async wetter() {
+    return (await this.ctx.storage.get("wetter")) || null;
   }
 
   /* ---------- Homematic IP ---------- */
 
-  async zustand(frisch = false) {
-    if (!frisch && this.zuletzt && Date.now() - this.zuletzt.zeit < ZUSTAND_GILT) return this.zuletzt;
+  // Gemerkter Stand {an, erreichbar, zeit, gelesen}, gelesen = false nach eigenem Schalten. Fragt Homematic nur, wenn er zu alt ist
+  async zustand() {
+    const stand = await this.ctx.storage.get("stand");
+    const alter = stand ? Date.now() - stand.zeit : Infinity;
+    if (stand && alter < (stand.gelesen ? ZUSTAND_GILT : NACHSEHEN)) return stand;
+    const pause = await this.ctx.storage.get("pause"); // {bis, dauer, grund}
+    if (pause && Date.now() < pause.bis) {
+      if (alter < ZUSTAND_NOTFALLS) return stand;
+      throw new Fehler(pause.grund);
+    }
+    try {
+      return await this.abfragen();
+    } catch (e) {
+      if (alter < ZUSTAND_NOTFALLS) return stand;
+      throw e;
+    }
+  }
+
+  async abfragen() {
+    try {
+      const z = await this.ausHomematic();
+      await this.ctx.storage.delete("pause");
+      return z;
+    } catch (e) {
+      const alt = await this.ctx.storage.get("pause");
+      const dauer = e instanceof Gedrosselt
+        ? Math.min(Math.max(PAUSE_DROSSELUNG, 2 * (alt?.dauer || 0)), PAUSE_MAX) : PAUSE_FEHLER;
+      const grund = e instanceof Fehler ? e.message : "Homematic nicht erreichbar";
+      await this.ctx.storage.put("pause", { bis: Date.now() + dauer, dauer, grund });
+      throw e;
+    }
+  }
+
+  // Lädt den Zustand der ganzen Anlage. Teuer, nur über abfragen() benutzen.
+  async ausHomematic() {
     const alles = await this.post("home/getCurrentState", this.kennung());
-    this.wetter = findeWetter(alles) || this.wetter;
+    const wetter = findeWetter(alles);
+    if (wetter) await this.ctx.storage.put("wetter", wetter);
     const treffer = [];
     for (const g of Object.values(alles.devices || {})) {
       const kanaele = Object.values(g.functionalChannels || {});
@@ -211,21 +275,25 @@ export class Klingel extends DurableObject {
     }
     const { geraet, kanal, an, erreichbar } = treffer[0];
     await this.ctx.storage.put("ziel", { geraet, kanal });
-    this.zuletzt = { an, erreichbar, zeit: Date.now() };
-    return this.zuletzt;
+    const stand = { an, erreichbar, zeit: Date.now(), gelesen: true };
+    await this.ctx.storage.put("stand", stand);
+    return stand;
   }
 
   async schalten(klingelAn) {
-    // Vorher nachsehen: findet den Schalter und merkt, ob er überhaupt funkt
-    const z = await this.zustand();
-    if (!z.erreichbar) {
-      this.zuletzt = null;
-      throw new Fehler("Schalter ist nicht erreichbar");
-    }
+    // Der Schalter ist meist schon bekannt, dann genügt ein einziger Befehl
+    let stand = await this.ctx.storage.get("stand");
+    if (!(await this.ctx.storage.get("ziel")) || !stand?.erreichbar) stand = await this.abfragen();
+    if (!stand.erreichbar) throw new Fehler("Schalter ist nicht erreichbar");
     const ziel = await this.ctx.storage.get("ziel");
-    this.zuletzt = null;
-    await this.post("device/control/setSwitchState", { channelIndex: ziel.kanal, deviceId: ziel.geraet, on: !klingelAn });
-    this.zuletzt = { an: klingelAn, erreichbar: true, zeit: Date.now() };
+    await this.ctx.storage.delete("stand"); // ab jetzt ungewiss, falls keine Antwort kommt
+    try {
+      await this.post("device/control/setSwitchState", { channelIndex: ziel.kanal, deviceId: ziel.geraet, on: !klingelAn });
+    } catch (e) {
+      if (e instanceof Gedrosselt) await this.ctx.storage.put("stand", stand); // sicher nicht ausgeführt
+      throw e;
+    }
+    await this.ctx.storage.put("stand", { an: klingelAn, erreichbar: true, zeit: Date.now(), gelesen: false });
   }
 
   kennung() {
@@ -273,7 +341,7 @@ export class Klingel extends DurableObject {
     } catch (e) {
       r = await senden(true); // Homematic verlegt Anlagen manchmal auf einen anderen Server
     }
-    if (r.status === 429) throw new Fehler("Homematic bremst gerade, bitte später");
+    if (r.status === 429) throw new Gedrosselt();
     if (r.status === 401 || r.status === 403) throw new Fehler("Homematic-Zugang abgelehnt");
     if (!r.ok) throw new Fehler("Homematic meldet Fehler " + r.status);
     const text = await r.text();

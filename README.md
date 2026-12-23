@@ -31,7 +31,7 @@ Apple bietet dafür keine offizielle Schnittstelle. Wenn das Album einmal nicht 
 
 Unter dem Wetter erscheinen die Messwerte der eigenen Wetterstation (HmIP-SWO-B, -PL, -PR oder Außensensor HmIP-STHO). Das geht mit Access Point oder Home Control Unit, die mit der Homematic-IP-Cloud verbunden sind, nicht mit einer CCU.
 
-Die Werte kommen alle 2 Minuten über den Klingel-Dienst (siehe unten). Ohne ihn, oder wenn er ausfällt, gelten die Werte der GitHub Action (etwa alle 15 Minuten). Homematic blockt Abrufe von GitHub aber zeitweise, dann fehlt die Zeile.
+Die Werte liefert der Klingel-Dienst (siehe unten), er muss also eingerichtet sein. Er fragt Homematic höchstens alle 15 Minuten ab, und nur solange das iPad an ist. **Keine weiteren regelmäßigen Abfragen einbauen:** Bei zu vielen Zugriffen drosselt Homematic die ganze Anlage, auch die App.
 
 1. Repository-Secret `HMIP_SGTIN` anlegen: die SGTIN steht auf der Rückseite des Geräts (24 Zeichen, Bindestriche egal). Falls in der Homematic-IP-App eine PIN vergeben ist, zusätzlich `HMIP_PIN`.
 2. Actions → „Homematic IP koppeln (einmalig)“ → Run workflow. Bei der Home Control Unit vorher die Taste oben drücken.
@@ -41,7 +41,7 @@ Der Zugang erlaubt technisch die Steuerung der ganzen Anlage. Er liegt deshalb n
 
 ## Klingel schalten (Homematic IP)
 
-Oben rechts steht ein Schalter für den Homematic-IP-Schalter „Klingel“ mit „1 Std. aus“ und „2 Std. aus“. Die Logik ist umgekehrt: Homematic „An“ bedeutet Klingel aus. Geschaltet wird über einen kleinen Cloudflare Worker (`klingel/worker.js`, kostenloser Tarif). Dort läuft auch der Timer, das iPad darf dabei schlafen. Klappt das Einschalten nach Ablauf nicht, versucht der Dienst es jede Minute erneut.
+Oben rechts steht ein Schalter für den Homematic-IP-Schalter „Klingel“ mit „1 Std. aus“ und „2 Std. aus“. Die Logik ist umgekehrt: Homematic „An“ bedeutet Klingel aus. Geschaltet wird über einen kleinen Cloudflare Worker (`klingel/worker.js`, kostenloser Tarif). Dort läuft auch der Timer, das iPad darf dabei schlafen. Klappt das Einschalten nach Ablauf nicht, versucht der Dienst es alle 5 Minuten erneut. Wird die Klingel in der Homematic-App geschaltet, zeigt das iPad das erst nach bis zu 15 Minuten.
 
 1. Homematic IP koppeln wie oben beschrieben.
 2. Secrets `CLOUDFLARE_API_TOKEN` (Vorlage „Edit Cloudflare Workers“) und `CLOUDFLARE_ACCOUNT_ID` anlegen.
