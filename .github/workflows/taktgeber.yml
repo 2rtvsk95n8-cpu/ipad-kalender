@@ -2,8 +2,9 @@ name: Taktgeber (alle 15 Minuten aktualisieren)
 
 # GitHub führt geplante Läufe ("schedule") bei kleinen Repositories oft nur alle
 # paar Stunden aus. Dieser Lauf bleibt deshalb bis zu knapp 6 Stunden aktiv und
-# startet in der Zeit alle 15 Minuten die Veröffentlichung. Der stündliche
-# Zeitplan sorgt dafür, dass danach ein neuer Taktgeber übernimmt.
+# startet in der Zeit alle 15 Minuten die Veröffentlichung. Am Ende startet er
+# seinen Nachfolger selbst. Der stündliche Zeitplan ist nur die Absicherung,
+# falls die Kette einmal abreißt.
 
 on:
   schedule:
@@ -32,3 +33,12 @@ jobs:
             gh workflow run deploy.yml --ref main || echo "::warning::Start fehlgeschlagen"
             sleep 900
           done
+
+      - name: Nachfolger starten
+        # Wartet durch die concurrency-Gruppe, bis dieser Lauf beendet ist
+        # Wer den Lauf von Hand abbricht, stoppt damit auch die Kette
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run taktgeber.yml --ref main
