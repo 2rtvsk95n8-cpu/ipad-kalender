@@ -272,7 +272,8 @@
   }
 
   /* ---------------- Eigene Wetterstation (Homematic IP) ---------------- */
-  // Messwerte legt die GitHub Action etwa alle 15 Minuten unter dem geheimen Schlüssel ab.
+  // Die Messwerte kommen mit der Antwort des Klingel-Dienstes, der sie etwa alle 15 Minuten
+  // bei Homematic abfragt. Eigene Abfragen darf es nicht geben, sonst drosselt Homematic die Anlage.
   var station = null;
   var STATION_MAX_ALTER = 90 * 60000; // ältere Werte nicht mehr zeigen
 
@@ -299,13 +300,9 @@
     $("station").innerHTML = html;
   }
 
-  function loadStation() {
-    var key = getParam("k");
-    if (!key) { return; }
-    getJSON("data/" + encodeURIComponent(key) + "-station.json", function (d) {
-      if (d && typeof d.temp === "number") { station = d; }
-      renderStation();
-    }, renderStation); // Abruf fehlgeschlagen: letzte Werte zeigen, bis sie zu alt sind
+  function merkeStation(d) {
+    if (d && typeof d.temp === "number") { station = d; }
+    renderStation();
   }
 
   /* ---------------- Klingel (Homematic IP über den Klingel-Dienst) ---------------- */
@@ -348,6 +345,7 @@
       var d = null;
       try { d = JSON.parse(x.responseText); } catch (e) { /* unten behandelt */ }
       klingelLaeuft = false;
+      if (d && d.wetter) { merkeStation(d.wetter); }
       if (x.status === 200 && d && d.klingel) {
         klingel = d;
         klingelStand = new Date().getTime();
@@ -770,8 +768,7 @@
     loadWeather();
     window.addEventListener("resize", passeVorhersageAn, false);
     setInterval(loadWeather, (C.wetterAlleMinuten || 15) * 60000);
-    loadStation();
-    setInterval(loadStation, 5 * 60000);
+    setInterval(renderStation, 5 * 60000); // blendet zu alte Werte aus
     initKlingel();
     loadCalendar();
     setInterval(loadCalendar, (C.kalenderAlleMinuten || 5) * 60000);

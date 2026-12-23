@@ -66,6 +66,9 @@ def pruefen(datei: str) -> None:
                 print("Klingel-Dienst läuft, Schalter gefunden")
                 return
             meldung = antwort.get("fehler") or f"HTTP {status}"
+            if "bremst" in meldung:
+                print("::warning::Klingel-Dienst läuft, aber Homematic drosselt gerade")
+                return
         except (OSError, ValueError) as e:
             meldung = type(e).__name__
         time.sleep(10)

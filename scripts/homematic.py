@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Homematic IP: einmalig koppeln, Messwerte der Wetterstation holen, Klingel-Dienst versorgen.
+"""Homematic IP: einmalig koppeln und Klingel-Dienst versorgen.
 
 Aufruf:  python scripts/homematic.py koppeln homematic.enc
-         python scripts/homematic.py abrufen homematic.enc AUSGABE.json
          python scripts/homematic.py dienst homematic.enc SECRETS.json
 
 Umgebung: HMIP_SGTIN (Access Point/HCU), HMIP_PIN (nur falls vergeben), ICAL_URL,
@@ -23,29 +22,12 @@ import time
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
-from homematicip.async_home import AsyncHome
 from homematicip.auth import Auth
 from homematicip.connection.connection_context import ConnectionContextBuilder
 from homematicip.connection.rest_connection import RestConnection
 
 WARTEZEIT = 300  # Sekunden, um die Taste am Gerät zu drücken
 PAUSE = 4
-
-# Bestes Gerät zuerst
-WETTER_KANAELE = ("WEATHER_SENSOR_PRO_CHANNEL", "WEATHER_SENSOR_PLUS_CHANNEL", "WEATHER_SENSOR_CHANNEL")
-AUSSENSENSOR = "TEMPERATURE_HUMIDITY_SENSOR_OUTDOOR"
-
-# Kurzname in der JSON-Datei -> Feld bei Homematic
-FELDER = {
-    "temp": "actualTemperature",         # °C
-    "feuchte": "humidity",               # %
-    "wind": "windSpeed",                 # km/h
-    "windrichtung": "windDirection",     # Grad (nur "pro")
-    "regnet": "raining",                 # nur "plus" und "pro"
-    "regenHeute": "todayRainCounter",    # mm (nur "plus" und "pro")
-    "sonneHeute": "todaySunshineDuration",  # Minuten
-    "sturm": "storm",
-}
 
 
 def sgtin() -> str:
@@ -114,39 +96,6 @@ async def koppeln(pfad: str) -> None:
     print("Kopplung erfolgreich")
 
 
-def kanaele(geraet: dict) -> list:
-    return list((geraet.get("functionalChannels") or {}).values())
-
-
-def erreichbar(geraet: dict) -> bool:
-    return not any(k.get("unreach") for k in kanaele(geraet))
-
-
-def finde_messwerte(zustand: dict) -> dict | None:
-    """Sucht die beste Wetterstation und gibt ihre vorhandenen Werte zurück."""
-    geraete = [g for g in (zustand.get("devices") or {}).values() if erreichbar(g)]
-    kandidaten = [k for typ in WETTER_KANAELE for g in geraete for k in kanaele(g)
-                  if k.get("functionalChannelType") == typ]
-    kandidaten += [k for g in geraete if g.get("type") == AUSSENSENSOR for k in kanaele(g)
-                   if k.get("functionalChannelType") == "CLIMATE_SENSOR_CHANNEL"]
-    for kanal in kandidaten:
-        if kanal.get("actualTemperature") is not None:
-            return {kurz: kanal[feld] for kurz, feld in FELDER.items() if kanal.get(feld) is not None}
-    return None
-
-
-async def abrufen(pfad: str, ausgabe: str) -> None:
-    home = AsyncHome()
-    await home.init_async(sgtin(), lade_token(pfad))
-    werte = finde_messwerte(await home.download_configuration_async())
-    if werte is None:
-        sys.exit("::warning::Keine erreichbare Homematic-IP-Wetterstation gefunden")
-    werte["stand"] = int(time.time() * 1000)
-    with open(ausgabe, "w", encoding="utf-8") as f:
-        json.dump(werte, f, separators=(",", ":"))
-    print("Messwerte der Wetterstation geschrieben")
-
-
 def dienst(pfad: str, ausgabe: str) -> None:
     """Schreibt die Secrets für den Cloudflare Worker (klingel/worker.js) in eine Datei."""
     geheim = {"HMIP_TOKEN": lade_token(pfad), "HMIP_SGTIN": sgtin(), "SCHLUESSEL": os.environ["DATA_KEY"]}
@@ -160,12 +109,10 @@ def main() -> None:
     try:
         if len(args) == 2 and args[0] == "koppeln":
             asyncio.run(koppeln(args[1]))
-        elif len(args) == 3 and args[0] == "abrufen":
-            asyncio.run(abrufen(args[1], args[2]))
         elif len(args) == 3 and args[0] == "dienst":
             dienst(args[1], args[2])
         else:
-            sys.exit("Aufruf: homematic.py koppeln DATEI | abrufen DATEI AUSGABE.json | dienst DATEI SECRETS.json")
+            sys.exit("Aufruf: homematic.py koppeln DATEI | dienst DATEI SECRETS.json")
     except Exception as e:  # nur die Art des Fehlers nennen, Details könnten Zugangsdaten enthalten
         sys.exit(f"::error::Homematic IP: {type(e).__name__}")
 
