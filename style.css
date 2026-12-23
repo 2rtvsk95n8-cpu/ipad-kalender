@@ -102,7 +102,7 @@ html, body {
 .upcoming .when { display: inline-block; min-width: 190px; margin-right: 12px; opacity: 0.8; }
 .hint {
   position: absolute;
-  right: 24px;
+  right: 16px;
   top: 20px;
   font-size: 16px;
   opacity: 0.35;
@@ -279,27 +279,27 @@ html, body {
 }
 .ruhe-schalter.an { opacity: 0.4; text-decoration: none; }
 
-/* Klingel-Schalter (oben rechts) */
+/* Klingel-Schalter (oben rechts). Bei Hochformat-Fotos (3:4) bleibt daneben ein unscharfer
+   Streifen von 224px frei; Breite + Abstand müssen darunter bleiben, sonst ragt er ins Foto. */
 .klingel {
   position: absolute;
-  right: 24px;
+  right: 16px;
   top: 52px;
-  width: 270px;
-  padding: 14px 16px 16px 16px;
+  width: 180px;
+  padding: 12px;
   box-sizing: border-box;
   background: rgba(0,0,0,0.45);
   border-radius: 16px;
 }
 .night { pointer-events: none; } /* liegt über der Klingel, darf Tippen nicht abfangen */
-.kl-kopf {
+.kl-zeile {
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
   align-items: center;
 }
-.kl-text { -webkit-flex: 1; flex: 1; min-width: 0; }
-.kl-name { font-size: 22px; font-weight: 500; }
-.kl-status { font-size: 16px; opacity: 0.85; margin-top: 2px; }
+.kl-name { -webkit-flex: 1; flex: 1; font-size: 22px; font-weight: 500; }
+.kl-status { font-size: 16px; line-height: 20px; min-height: 20px; opacity: 0.85; margin-top: 6px; }
 .klingel.aus .kl-status { color: #ffb340; opacity: 1; }
 .kl-schalter {
   position: relative;
@@ -325,18 +325,12 @@ html, body {
 .klingel.an .kl-schalter { background: #34c759; }
 .klingel.an .kl-knopf { left: 29px; }
 .klingel.laeuft .kl-schalter, .klingel.laeuft .kl-zeiten { opacity: 0.5; }
-.kl-zeiten {
-  display: -webkit-flex;
-  display: flex;
-  margin-top: 14px;
-}
+.kl-zeiten { margin-top: 12px; }
 .kl-zeit {
-  -webkit-flex: 1;
-  flex: 1;
   padding: 12px 0;
   text-align: center;
   font-size: 17px;
   border-radius: 10px;
   background: rgba(255,255,255,0.2);
 }
-.kl-zeit + .kl-zeit { margin-left: 10px; }
+.kl-zeit + .kl-zeit { margin-top: 8px; }
