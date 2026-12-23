@@ -36,7 +36,8 @@ jobs:
 
       - name: Nachfolger starten
         # Wartet durch die concurrency-Gruppe, bis dieser Lauf beendet ist
-        if: always()
+        # Wer den Lauf von Hand abbricht, stoppt damit auch die Kette
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
