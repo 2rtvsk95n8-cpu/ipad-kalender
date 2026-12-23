@@ -31,6 +31,8 @@ Apple bietet dafür keine offizielle Schnittstelle. Wenn das Album einmal nicht 
 
 Unter dem Wetter erscheinen die Messwerte der eigenen Wetterstation (HmIP-SWO-B, -PL, -PR oder Außensensor HmIP-STHO). Das geht mit Access Point oder Home Control Unit, die mit der Homematic-IP-Cloud verbunden sind, nicht mit einer CCU.
 
+Die Werte kommen alle 2 Minuten über den Klingel-Dienst (siehe unten). Ohne ihn, oder wenn er ausfällt, gelten die Werte der GitHub Action (etwa alle 15 Minuten). Homematic blockt Abrufe von GitHub aber zeitweise, dann fehlt die Zeile.
+
 1. Repository-Secret `HMIP_SGTIN` anlegen: die SGTIN steht auf der Rückseite des Geräts (24 Zeichen, Bindestriche egal). Falls in der Homematic-IP-App eine PIN vergeben ist, zusätzlich `HMIP_PIN`.
 2. Actions → „Homematic IP koppeln (einmalig)“ → Run workflow. Bei der Home Control Unit vorher die Taste oben drücken.
 3. Innerhalb von 5 Minuten die blau leuchtende Taste am Access Point drücken.

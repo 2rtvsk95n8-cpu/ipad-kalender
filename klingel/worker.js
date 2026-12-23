@@ -1,7 +1,7 @@
 /*
  * Klingel-Dienst (Cloudflare Worker): schaltet den Homematic-IP-Schalter "Klingel".
  *
- *   GET  /            -> {"klingel":"an"|"aus","bis":ms|null,"erreichbar":true|false}
+ *   GET  /            -> {"klingel":"an"|"aus","bis":ms|null,"erreichbar":true|false,"wetter":{...}|null}
  *   POST / {"klingel":"an"}
  *   POST / {"klingel":"aus"}              aus, bis wieder eingeschaltet wird
  *   POST / {"klingel":"aus","stunden":1}  schaltet nach Ablauf selbst wieder ein
@@ -10,6 +10,9 @@
  *
  * Der Homematic-Zugang kann die ganze Anlage steuern. Er bleibt deshalb hier als Secret;
  * von außen lässt sich nur dieser eine Schalter bedienen, und nur mit dem Schlüssel.
+ * "wetter" sind die Messwerte der eigenen Wetterstation. Sie stecken ohnehin in jeder
+ * Homematic-Antwort und kosten keine zusätzliche Abfrage.
+ *
  * Der Timer läuft hier (Durable-Object-Alarm), also auch wenn das iPad schläft.
  */
 import { DurableObject } from "cloudflare:workers";
@@ -20,6 +23,31 @@ const SCHALTER = /SWITCH.*_CHANNEL$/;
 const ZUSTAND_GILT = 20000; // ms: so lange keine neue Abfrage bei Homematic
 const NOCHMAL = 60000;      // ms: Wiederholung, wenn das Einschalten nach dem Timer scheitert
 const MAX_STUNDEN = 12;
+
+// Wetterstation: Auswahl und Feldnamen wie in scripts/homematic.py
+const WETTER_KANAELE = ["WEATHER_SENSOR_PRO_CHANNEL", "WEATHER_SENSOR_PLUS_CHANNEL", "WEATHER_SENSOR_CHANNEL"];
+const AUSSENSENSOR = "TEMPERATURE_HUMIDITY_SENSOR_OUTDOOR";
+const WETTER_FELDER = {
+  temp: "actualTemperature", feuchte: "humidity", wind: "windSpeed", windrichtung: "windDirection",
+  regnet: "raining", regenHeute: "todayRainCounter", sonneHeute: "todaySunshineDuration", sturm: "storm",
+};
+
+function findeWetter(alles) {
+  const geraete = Object.values(alles.devices || {})
+    .map((g) => ({ typ: g.type, kanaele: Object.values(g.functionalChannels || {}) }))
+    .filter((g) => !g.kanaele.some((k) => k.unreach));
+  const vomTyp = (liste, typ) => liste.flatMap((g) => g.kanaele).filter((k) => k.functionalChannelType === typ);
+  const kanal = [
+    ...WETTER_KANAELE.flatMap((typ) => vomTyp(geraete, typ)),
+    ...vomTyp(geraete.filter((g) => g.typ === AUSSENSENSOR), "CLIMATE_SENSOR_CHANNEL"),
+  ].find((k) => k.actualTemperature != null);
+  if (!kanal) return null;
+  const werte = { stand: Date.now() };
+  for (const [kurz, feld] of Object.entries(WETTER_FELDER)) {
+    if (kanal[feld] != null) werte[kurz] = kanal[feld];
+  }
+  return werte;
+}
 
 class Fehler extends Error {}
 
@@ -75,6 +103,7 @@ export class Klingel extends DurableObject {
     super(ctx, env);
     this.schlange = Promise.resolve();
     this.zuletzt = null; // {an, erreichbar, zeit}
+    this.wetter = null;  // letzte Messwerte der Wetterstation
   }
 
   // Immer nur ein Vorgang gleichzeitig, damit Timer und Tippen sich nicht überholen
@@ -88,7 +117,7 @@ export class Klingel extends DurableObject {
     try {
       return await this.nacheinander(arbeit);
     } catch (e) {
-      return { fehler: e instanceof Fehler ? e.message : "Homematic nicht erreichbar" };
+      return { fehler: e instanceof Fehler ? e.message : "Homematic nicht erreichbar", wetter: this.wetter };
     }
   }
 
@@ -155,7 +184,8 @@ export class Klingel extends DurableObject {
   }
 
   async bericht(z) {
-    return { klingel: z.an ? "an" : "aus", bis: (await this.ctx.storage.get("bis")) || null, erreichbar: z.erreichbar };
+    const bis = (await this.ctx.storage.get("bis")) || null;
+    return { klingel: z.an ? "an" : "aus", bis, erreichbar: z.erreichbar, wetter: this.wetter };
   }
 
   /* ---------- Homematic IP ---------- */
@@ -163,6 +193,7 @@ export class Klingel extends DurableObject {
   async zustand(frisch = false) {
     if (!frisch && this.zuletzt && Date.now() - this.zuletzt.zeit < ZUSTAND_GILT) return this.zuletzt;
     const alles = await this.post("home/getCurrentState", this.kennung());
+    this.wetter = findeWetter(alles) || this.wetter;
     const treffer = [];
     for (const g of Object.values(alles.devices || {})) {
       const kanaele = Object.values(g.functionalChannels || {});
