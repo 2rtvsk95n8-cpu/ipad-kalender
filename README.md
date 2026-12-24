@@ -37,7 +37,7 @@ Die Werte liefert der Klingel-Dienst (siehe unten), er muss also eingerichtet se
 2. Actions → „Homematic IP koppeln (einmalig)“ → Run workflow. Bei der Home Control Unit vorher die Taste oben drücken.
 3. Innerhalb von 5 Minuten die blau leuchtende Taste am Access Point drücken.
 
-Der Zugang erlaubt technisch die Steuerung der ganzen Anlage. Er liegt deshalb nur verschlüsselt im Repository (`homematic.enc`, Schlüssel aus `ICAL_URL` und `HMIP_SGTIN`); genutzt werden nur die Wetterwerte und der Klingel-Schalter. Nach einer Änderung dieser Secrets neu koppeln. Zum Widerrufen den Zugang „iPad-Kalender“ in der Homematic-IP-App löschen. Die Schnittstelle ist inoffiziell; fällt sie aus, verschwindet nur diese Zeile (nach 90 Minuten).
+Der Zugang erlaubt technisch die Steuerung der ganzen Anlage. Er liegt deshalb nur verschlüsselt im Repository (`homematic.enc`, Schlüssel aus `ICAL_URL` und `HMIP_SGTIN`); genutzt werden nur die Wetterwerte, der Klingel-Schalter und der Briefkasten-Kontakt. Nach einer Änderung dieser Secrets neu koppeln. Zum Widerrufen den Zugang „iPad-Kalender“ in der Homematic-IP-App löschen. Die Schnittstelle ist inoffiziell; fällt sie aus, verschwindet nur diese Zeile (nach 90 Minuten).
 
 ## Klingel schalten (Homematic IP)
 
@@ -48,6 +48,12 @@ Oben rechts steht ein Schalter für den Homematic-IP-Schalter „Klingel“ mit 
 3. Actions → „Klingel-Dienst einrichten“ → Run workflow. Der Lauf prüft, ob der Schalter gefunden wird, und trägt die Adresse in `klingel.json` ein.
 
 Der Homematic-Zugang liegt dafür als Secret bei Cloudflare. Von außen lässt sich nur dieser eine Schalter bedienen, und nur mit dem Schlüssel aus der iPad-Adresse (`?k=…`). Wer diese Adresse kennt, kann also auch die Klingel schalten. Wird der Schalter in der Homematic-App umbenannt, findet ihn der Dienst nicht mehr.
+
+## Briefkasten (Homematic IP)
+
+Unter der Klingel steht ein amerikanischer Briefkasten. Wird der Fenster- und Türkontakt „Briefkasten“ geöffnet, geht die Fahne hoch und die Uhrzeit steht darunter. Nach dem Leeren den Briefkasten auf dem iPad antippen, dann geht sie wieder herunter. Der Kontakt kann Einwerfen und Entnehmen nicht unterscheiden: Wer erst antippt und dann leert, hebt die Fahne wieder.
+
+Zuständig ist der Klingel-Dienst, einzurichten ist nichts weiter. Er hält von 4 bis 22 Uhr eine Live-Verbindung zu Homematic offen und bekommt Öffnungen gemeldet, ohne dafür abzufragen. Das iPad zeigt sie nach höchstens etwa 2 Minuten. Nachts ruht die Verbindung, um im kostenlosen Cloudflare-Tarif zu bleiben; dann (und bei einer Störung) werden nur Öffnungen bemerkt, die bei der nächsten Abfrage noch andauern. Wird der Kontakt in der Homematic-App umbenannt, findet ihn der Dienst nicht mehr.
 
 ## iPad einrichten
 
