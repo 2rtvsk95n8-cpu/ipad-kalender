@@ -20,6 +20,7 @@
     <div id="photo" class="photo"></div>
     <div id="photo2" class="photo hidden"></div>
     <div class="shade"></div>
+    <div class="spalte">
     <div id="klingel" class="klingel hidden">
       <div id="klingel-kopf" class="kl-kopf">
         <div class="kl-zeile">
@@ -32,6 +33,34 @@
         <div id="klingel-1" class="kl-zeit">1 Std. aus</div>
         <div id="klingel-2" class="kl-zeit">2 Std. aus</div>
       </div>
+    </div>
+    <!-- Amerikanischer Briefkasten: Fahne oben = Post da -->
+    <div id="briefkasten" class="briefkasten hidden">
+      <svg class="bk-bild" viewBox="0 0 156 124" width="156" height="124">
+        <path d="M70 84h16v40H70z" fill="#8a6a4a"/>
+        <path d="M80 84h6v40h-6z" fill="#6f5339"/>
+        <path d="M34 30h84a24 24 0 0 1 24 24v32H34z" fill="#c3cad1"/>
+        <path d="M34 30h84a24 24 0 0 1 21 12H34z" fill="#dde2e7"/>
+        <path d="M34 78h108v8H34z" fill="#98a1aa"/>
+        <path d="M10 86V54a24 24 0 0 1 48 0v32z" fill="#aab3bc"/>
+        <path d="M14 82V54a20 20 0 0 1 40 0v28z" fill="#8b959f"/>
+        <path d="M29 48h10v5H29z" fill="#e8ecef"/>
+        <g class="bk-post">
+          <path d="M21 62h26v17H21z" fill="#fff"/>
+          <path d="M21 62l13 10 13-10" fill="none" stroke="#9aa3ab" stroke-width="1.5"/>
+        </g>
+        <!-- Die Fahne dreht sich um den Ursprung dieser Gruppe -->
+        <g transform="translate(98,62)">
+          <g class="bk-fahne">
+            <path d="M-2.5 2V-54h5V2z" fill="#c62828"/>
+            <path d="M-2.5 -56h28v18h-28z" fill="#ff3b30"/>
+          </g>
+          <circle r="5" fill="#7d8790"/>
+        </g>
+      </svg>
+      <div id="bk-titel" class="bk-titel"></div>
+      <div id="bk-text" class="bk-text"></div>
+    </div>
     </div>
     <div id="night" class="night"></div>
     <div id="overlay" class="overlay">

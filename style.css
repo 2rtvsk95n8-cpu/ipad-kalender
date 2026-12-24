@@ -279,19 +279,21 @@ html, body {
 }
 .ruhe-schalter.an { opacity: 0.4; text-decoration: none; }
 
-/* Klingel-Schalter (oben rechts). Bei Hochformat-Fotos (3:4) bleibt daneben ein unscharfer
+/* Klingel und Briefkasten (oben rechts). Bei Hochformat-Fotos (3:4) bleibt daneben ein unscharfer
    Streifen von 224px frei; Breite + Abstand müssen darunter bleiben, sonst ragt er ins Foto. */
-.klingel {
+.spalte {
   position: absolute;
   right: 16px;
   top: 52px;
   width: 180px;
+}
+.klingel, .briefkasten {
   padding: 12px;
   box-sizing: border-box;
   background: rgba(0,0,0,0.45);
   border-radius: 16px;
 }
-.night { pointer-events: none; } /* liegt über der Klingel, darf Tippen nicht abfangen */
+.night, .overlay { pointer-events: none; } /* liegen über Klingel und Briefkasten, dürfen Tippen nicht abfangen */
 .kl-zeile {
   display: -webkit-flex;
   display: flex;
@@ -334,3 +336,18 @@ html, body {
   background: rgba(255,255,255,0.2);
 }
 .kl-zeit + .kl-zeit { margin-top: 8px; }
+
+.briefkasten { margin-top: 12px; text-align: center; }
+.bk-bild { display: block; margin: 0 auto; }
+.bk-post { opacity: 0; }
+.briefkasten.post .bk-post { opacity: 1; }
+.bk-fahne {
+  -webkit-transform: rotate(90deg);
+  transform: rotate(90deg);
+  -webkit-transition: -webkit-transform 1s;
+  transition: transform 1s;
+}
+.briefkasten.post .bk-fahne { -webkit-transform: rotate(0deg); transform: rotate(0deg); }
+.bk-titel { font-size: 22px; font-weight: 500; margin-top: 6px; }
+.bk-text { font-size: 16px; line-height: 20px; opacity: 0.85; margin-top: 2px; }
+.bk-text .klein { font-size: 13px; opacity: 0.75; }

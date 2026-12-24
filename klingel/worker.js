@@ -1,15 +1,18 @@
 /*
- * Klingel-Dienst (Cloudflare Worker): schaltet den Homematic-IP-Schalter "Klingel".
+ * Klingel-Dienst (Cloudflare Worker): schaltet den Homematic-IP-Schalter "Klingel"
+ * und merkt sich, wann der Fensterkontakt "Briefkasten" geöffnet wurde.
  *
- *   GET  /            -> {"klingel":"an"|"aus","bis":ms|null,"erreichbar":true|false,"wetter":{...}|null}
+ *   GET  /            -> {"klingel":"an"|"aus","bis":ms|null,"erreichbar":true|false,"wetter":{...}|null,"briefkasten":{...}|null}
  *   POST / {"klingel":"an"}
  *   POST / {"klingel":"aus"}              aus, bis wieder eingeschaltet wird
  *   POST / {"klingel":"aus","stunden":1}  schaltet nach Ablauf selbst wieder ein
+ *   POST / {"briefkasten":"geleert"}      Fahne wieder herunter
  *
  * Achtung, umgekehrte Logik: Homematic "An" = Klingel stumm, Homematic "Aus" = Klingel an.
  *
  * Der Homematic-Zugang kann die ganze Anlage steuern. Er bleibt deshalb hier als Secret;
- * von außen lässt sich nur dieser eine Schalter bedienen, und nur mit dem Schlüssel.
+ * von außen lässt sich nur dieser eine Schalter bedienen (und die Briefkasten-Fahne senken),
+ * und das nur mit dem Schlüssel.
  * "wetter" sind die Messwerte der eigenen Wetterstation. Sie stecken ohnehin in jeder
  * Homematic-Antwort und kosten keine zusätzliche Abfrage.
  *
@@ -31,6 +34,39 @@ const PAUSE_DROSSELUNG = 30 * MINUTE;  // nach einer Drosselung keine Abfrage, d
 const PAUSE_MAX = 120 * MINUTE;
 const NOCHMAL = 5 * MINUTE;            // Wiederholung, wenn das Einschalten nach dem Timer scheitert
 const MAX_STUNDEN = 12;
+
+// Briefkasten: Eine Öffnung dauert nur Sekunden, die Abfrage alle 15 Minuten würde sie verpassen.
+// Deshalb bleibt eine WebSocket-Verbindung offen, über die Homematic jede Änderung von sich aus
+// meldet (wie bei der App). Das kostet keine Abfragen.
+const BRIEFKASTEN = "briefkasten";
+const PULS = MINUTE;                   // so oft prüfen, ob die Verbindung noch steht (hält den Dienst auch wach)
+const STILLE = 30 * MINUTE;            // so lange ohne jede Meldung: Verbindung vorsichtshalber erneuern
+const STABIL = MINUTE;                 // erst danach gilt eine Verbindung als gelungen
+const WARTEN_MAX = 15 * MINUTE;        // längste Pause zwischen Verbindungsversuchen
+const PULS_NACHTS = 10 * MINUTE;
+// Nachts (Ortszeit) ruht die Verbindung: Eine dauernd offene verbraucht rund 10.800 der 13.000
+// GB-s, die Cloudflare pro Tag gratis gibt, und bei Überschreitung stünde auch die Klingel still.
+const TAG_VON = 4;
+const TAG_BIS = 22;
+
+function istTag() {
+  const stunde = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", hour: "2-digit", hourCycle: "h23" })
+    .format(new Date()));
+  return stunde >= TAG_VON && stunde < TAG_BIS;
+}
+
+// Gerät -> {offen, erreichbar, zeit} oder null, wenn es nicht der Briefkasten-Kontakt ist
+function leseBriefkasten(geraet) {
+  if ((geraet?.label || "").trim().toLowerCase() !== BRIEFKASTEN) return null;
+  const kanaele = Object.values(geraet.functionalChannels || {});
+  const kontakt = kanaele.find((k) => "windowState" in k);
+  if (!kontakt) return null;
+  return {
+    offen: kontakt.windowState == null ? null : kontakt.windowState !== "CLOSED",
+    erreichbar: !kanaele.some((k) => k.unreach),
+    zeit: geraet.lastStatusUpdate || null,
+  };
+}
 
 // Wetterstation: bestes Gerät zuerst. temp °C, feuchte %, wind km/h, windrichtung Grad,
 // regenHeute mm, sonneHeute Minuten; nicht jedes Modell liefert alles.
@@ -92,11 +128,13 @@ export default {
     if (request.method === "OPTIONS") return antwort(null, 204);
     if (!(await berechtigt(request, env))) return antwort({ fehler: "Kein Zugriff" }, 403);
     const klingel = env.KLINGEL.get(env.KLINGEL.idFromName("klingel"));
+    const briefkasten = briefkastenVon(env);
     let ergebnis;
     if (request.method === "GET") {
       ergebnis = await klingel.lesen();
     } else if (request.method === "POST") {
       const b = await request.json().catch(() => null);
+      if (b?.briefkasten === "geleert") return antwort({ briefkasten: await briefkasten.leeren() });
       const stunden = b?.stunden ?? null;
       if (!b || !["an", "aus"].includes(b.klingel) ||
           (stunden !== null && !(b.klingel === "aus" && Number.isFinite(stunden) && stunden > 0 && stunden <= MAX_STUNDEN))) {
@@ -106,9 +144,43 @@ export default {
     } else {
       return antwort({ fehler: "Nicht erlaubt" }, 405);
     }
+    // Danach, weil das Lesen den Briefkasten mit abgleichen kann
+    ergebnis.briefkasten = await briefkasten.bericht().catch(() => null);
     return antwort(ergebnis, ergebnis.fehler ? 502 : 200);
   },
 };
+
+function briefkastenVon(env) {
+  return env.BRIEFKASTEN.get(env.BRIEFKASTEN.idFromName("briefkasten"));
+}
+
+function kennung(env) {
+  return {
+    clientCharacteristics: {
+      apiVersion: "10", applicationIdentifier: "homematicip-python", applicationVersion: "1.0",
+      deviceManufacturer: "none", deviceType: "Computer", language: "de_DE", osType: "Linux", osVersion: "1",
+    },
+    id: env.HMIP_SGTIN,
+  };
+}
+
+async function ausweis(env) {
+  const clientauth = [...(await sha("SHA-512", env.HMIP_SGTIN + "jiLpVitHvWnIGD1yo7MA"))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  return { AUTHTOKEN: env.HMIP_TOKEN, CLIENTAUTH: clientauth, "ACCESSPOINT-ID": env.HMIP_SGTIN };
+}
+
+// Auf welchem Server liegt die Anlage? -> {urlREST, urlWebSocket}
+async function nachschlagen(env) {
+  const r = await fetch(env.LOOKUP_URL || LOOKUP, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(kennung(env)),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!r.ok) throw new Fehler("Homematic nicht erreichbar");
+  return r.json();
+}
 
 export class Klingel extends DurableObject {
   constructor(ctx, env) {
@@ -255,9 +327,11 @@ export class Klingel extends DurableObject {
 
   // Lädt den Zustand der ganzen Anlage. Teuer, nur über abfragen() benutzen.
   async ausHomematic() {
-    const alles = await this.post("home/getCurrentState", this.kennung());
+    const alles = await this.post("home/getCurrentState", kennung(this.env));
     const wetter = findeWetter(alles);
     if (wetter) await this.ctx.storage.put("wetter", wetter);
+    const kontakt = Object.values(alles.devices || {}).map(leseBriefkasten).find(Boolean) || null;
+    await briefkastenVon(this.env).abgleichen(kontakt).catch(() => {}); // darf die Klingel nie stören
     const treffer = [];
     for (const g of Object.values(alles.devices || {})) {
       const kanaele = Object.values(g.functionalChannels || {});
@@ -296,41 +370,20 @@ export class Klingel extends DurableObject {
     await this.ctx.storage.put("stand", { an: klingelAn, erreichbar: true, zeit: Date.now(), gelesen: false });
   }
 
-  kennung() {
-    return {
-      clientCharacteristics: {
-        apiVersion: "10", applicationIdentifier: "homematicip-python", applicationVersion: "1.0",
-        deviceManufacturer: "none", deviceType: "Computer", language: "de_DE", osType: "Linux", osVersion: "1",
-      },
-      id: this.env.HMIP_SGTIN,
-    };
-  }
-
   async host(neu) {
     let url = neu ? null : await this.ctx.storage.get("host");
     if (!url) {
-      const r = await fetch(this.env.LOOKUP_URL || LOOKUP, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(this.kennung()),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!r.ok) throw new Fehler("Homematic nicht erreichbar");
-      url = (await r.json()).urlREST;
+      url = (await nachschlagen(this.env)).urlREST;
       await this.ctx.storage.put("host", url);
     }
     return url;
   }
 
   async post(pfad, daten) {
-    const clientauth = [...(await sha("SHA-512", this.env.HMIP_SGTIN + "jiLpVitHvWnIGD1yo7MA"))]
-      .map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const zugang = await ausweis(this.env);
     const senden = async (neuerHost) => fetch(`${await this.host(neuerHost)}/hmip/${pfad}`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json", VERSION: "12", AUTHTOKEN: this.env.HMIP_TOKEN,
-        CLIENTAUTH: clientauth, "ACCESSPOINT-ID": this.env.HMIP_SGTIN,
-      },
+      headers: { "Content-Type": "application/json", VERSION: "12", ...zugang },
       body: JSON.stringify(daten),
       signal: AbortSignal.timeout(10000),
     });
@@ -346,5 +399,153 @@ export class Klingel extends DurableObject {
     if (!r.ok) throw new Fehler("Homematic meldet Fehler " + r.status);
     const text = await r.text();
     return text ? JSON.parse(text) : {};
+  }
+}
+
+/*
+ * Hört Homematic zu und merkt sich die Öffnungen des Briefkastens. Eigenes Objekt mit eigenem
+ * Alarm, damit hier nichts den Timer der Klingel stören kann.
+ *
+ * Gespeichert: post {seit, zuletzt, geleert}  seit = erste Öffnung seit dem Leeren (null = Fahne unten)
+ *              kontakt {offen, erreichbar, gefunden}
+ */
+export class Briefkasten extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.ws = null;
+    this.verbundenSeit = 0;
+    this.letzteMeldung = 0;    // irgendeine Meldung der Anlage
+    this.letzterKontakt = 0;   // Meldung des Briefkastens
+    this.schlange = Promise.resolve();
+  }
+
+  async bericht() {
+    // Startet die Verbindung nach dem Einrichten und falls der Alarm je verloren geht
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now());
+    const kontakt = await this.ctx.storage.get("kontakt");
+    const post = (await this.ctx.storage.get("post")) || {};
+    return {
+      gefunden: kontakt ? kontakt.gefunden : null,
+      erreichbar: kontakt ? kontakt.erreichbar : null,
+      lauscht: istTag() ? !!this.ws : null, // null = Nachtruhe
+      seit: post.seit || null,
+      zuletzt: post.zuletzt || null,
+      geleert: post.geleert || null,
+    };
+  }
+
+  async leeren() {
+    const post = (await this.ctx.storage.get("post")) || {};
+    await this.ctx.storage.put("post", { ...post, seit: null, geleert: Date.now() });
+    return this.bericht();
+  }
+
+  // Stand aus der ohnehin laufenden Abfrage der Klingel: fängt auf, was ohne Verbindung geschah
+  async abgleichen(k) {
+    if (!k) {
+      const alt = (await this.ctx.storage.get("kontakt")) || { offen: null, erreichbar: false };
+      await this.ctx.storage.put("kontakt", { ...alt, gefunden: false });
+      return;
+    }
+    // Die Abfrage kann älter sein als eine gerade eingetroffene Meldung
+    if (Date.now() - this.letzterKontakt < MINUTE) return;
+    await this.merken(k, Math.min(k.zeit || Date.now(), Date.now()));
+  }
+
+  async merken(k, zeit) {
+    const alt = await this.ctx.storage.get("kontakt");
+    const offen = k.offen ?? alt?.offen ?? null;
+    // Der Kontakt meldet seinen Zustand regelmäßig erneut; nur der Wechsel auf "offen" zählt
+    if (offen && !alt?.offen) {
+      const post = (await this.ctx.storage.get("post")) || {};
+      await this.ctx.storage.put("post", { ...post, seit: post.seit || zeit, zuletzt: zeit });
+    }
+    await this.ctx.storage.put("kontakt", { offen, erreichbar: k.erreichbar, gefunden: true });
+  }
+
+  /* ---------- Verbindung ---------- */
+
+  async alarm() {
+    let weiter = PULS;
+    try {
+      if (!istTag()) {
+        this.trennen();
+        weiter = PULS_NACHTS;
+      } else {
+        if (this.ws && Date.now() - this.letzteMeldung > STILLE) this.trennen();
+        if (this.ws) {
+          if (Date.now() - this.verbundenSeit >= STABIL) await this.ctx.storage.delete("fehlversuche");
+        } else {
+          await this.verbinden();
+        }
+      }
+    } catch (e) {
+      weiter = await this.pause(e instanceof Gedrosselt);
+    }
+    await this.ctx.storage.setAlarm(Date.now() + weiter);
+  }
+
+  // Nach jedem Fehlschlag doppelt so lange warten, bei einer Drosselung besonders lange
+  async pause(gedrosselt) {
+    const n = ((await this.ctx.storage.get("fehlversuche")) || 0) + 1;
+    await this.ctx.storage.put("fehlversuche", n);
+    return gedrosselt ? PAUSE_DROSSELUNG : Math.min(MINUTE * 2 ** (n - 1), WARTEN_MAX);
+  }
+
+  trennen() {
+    const ws = this.ws;
+    this.ws = null;
+    try { ws?.close(1000); } catch (e) { /* war schon zu */ }
+  }
+
+  async verbinden() {
+    const fehlversuche = (await this.ctx.storage.get("fehlversuche")) || 0;
+    let url = await this.ctx.storage.get("url");
+    if (!url || fehlversuche % 3 === 2) { // Homematic verlegt Anlagen manchmal auf einen anderen Server
+      url = (await nachschlagen(this.env)).urlWebSocket;
+      await this.ctx.storage.put("url", url);
+    }
+    // Die Frist gilt nur dem Aufbau: AbortSignal.timeout würde später die stehende Verbindung kappen
+    const abbruch = new AbortController();
+    const frist = setTimeout(() => abbruch.abort(), 20000);
+    const r = await fetch(url.replace(/^ws/, "http"), {
+      headers: { Upgrade: "websocket", ...(await ausweis(this.env)) },
+      signal: abbruch.signal,
+    }).finally(() => clearTimeout(frist));
+    if (r.status === 429) throw new Gedrosselt();
+    const ws = r.webSocket;
+    if (!ws) throw new Fehler("Keine Live-Verbindung");
+    ws.addEventListener("message", (e) => {
+      if (this.ws !== ws) return;
+      this.letzteMeldung = Date.now();
+      // Der Reihe nach, sonst könnte "zu" ein "offen" überholen
+      this.schlange = this.schlange.then(() => this.meldung(e.data)).catch(() => {});
+    });
+    const ende = () => {
+      if (this.ws !== ws) return;
+      this.trennen();
+      this.ctx.waitUntil(this.neuVerbinden());
+    };
+    ws.addEventListener("close", ende);
+    ws.addEventListener("error", ende);
+    this.ws = ws;
+    this.verbundenSeit = this.letzteMeldung = Date.now();
+    ws.accept();
+  }
+
+  async neuVerbinden() {
+    const kurz = Date.now() - this.verbundenSeit < STABIL;
+    await this.ctx.storage.setAlarm(Date.now() + (kurz ? await this.pause(false) : 5000));
+  }
+
+  async meldung(daten) {
+    const zeit = Date.now();
+    const text = typeof daten === "string" ? daten : await new Response(daten).text();
+    for (const e of Object.values(JSON.parse(text).events || {})) {
+      const k = leseBriefkasten(e.device);
+      if (!k) continue;
+      this.letzterKontakt = zeit;
+      await this.merken(k, zeit);
+    }
   }
 }

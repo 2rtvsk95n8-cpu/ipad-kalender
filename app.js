@@ -346,6 +346,7 @@
       try { d = JSON.parse(x.responseText); } catch (e) { /* unten behandelt */ }
       klingelLaeuft = false;
       if (d && d.wetter) { merkeStation(d.wetter); }
+      if (d && d.briefkasten) { merkeBriefkasten(d.briefkasten); }
       if (x.status === 200 && d && d.klingel) {
         klingel = d;
         klingelStand = new Date().getTime();
@@ -386,8 +387,10 @@
     $("klingel-1").addEventListener("click", function () { stelleKlingel({ klingel: "aus", stunden: 1 }); }, false);
     $("klingel-2").addEventListener("click", function () { stelleKlingel({ klingel: "aus", stunden: 2 }); }, false);
     setInterval(function () { if (!document.hidden) { ladeKlingel(); } }, 2 * 60000);
+    $("briefkasten").addEventListener("click", briefkastenGeleert, false);
     setInterval(function () {
       renderKlingel();
+      renderBriefkasten();
       // Timer abgelaufen: neuen Stand gleich holen
       if (klingel && klingel.bis && klingel.bis > klingelStand && new Date().getTime() > klingel.bis + 5000) { ladeKlingel(); }
     }, 15000);
@@ -401,6 +404,75 @@
     }, function (err) {
       if (err !== "HTTP 404") { setTimeout(ladeKlingelAdresse, 60000); } // 404 = Dienst nicht eingerichtet
     });
+  }
+
+  /* ---------------- Briefkasten (Fensterkontakt über den Klingel-Dienst) ---------------- */
+  // Der Dienst hört Homematic zu und merkt sich die Öffnungen, auch wenn das iPad schläft.
+  // Der Stand kommt mit jeder Antwort des Klingel-Dienstes.
+  var briefkasten = null;      // {gefunden, erreichbar, lauscht, seit, zuletzt, geleert}
+  var briefkastenStand = 0;
+  var briefkastenFehler = "";
+  var briefkastenLaeuft = false;
+
+  function merkeBriefkasten(b) {
+    if (briefkastenLaeuft) { return; } // Antwort könnte noch von vor dem Leeren sein
+    briefkasten = b;
+    briefkastenStand = new Date().getTime();
+    briefkastenFehler = "";
+    renderBriefkasten();
+  }
+
+  function zeitpunkt(ms) {
+    var d = new Date(ms), heute = new Date(), tag = "";
+    if (sameDay(d, addDays(heute, -1))) { tag = "gestern "; }
+    else if (!sameDay(d, heute)) { tag = WT_KURZ[d.getDay()] + " " + d.getDate() + "." + (d.getMonth() + 1) + ". "; }
+    return tag + hm(d) + " Uhr";
+  }
+
+  function renderBriefkasten() {
+    var b = briefkasten;
+    if (!b || (b.gefunden === null && !b.seit)) { return; } // Kontakt noch nicht gesucht
+    var titel, text = "", klein = "";
+    if (b.seit) {
+      titel = "Post ist da";
+      text = "seit " + zeitpunkt(b.seit);
+      if (b.zuletzt - b.seit > 5 * 60000) { klein = "zuletzt geöffnet " + zeitpunkt(b.zuletzt); }
+      else { klein = "Geleert? Antippen"; }
+    } else {
+      titel = "Keine Post";
+      if (b.geleert) { text = "geleert " + zeitpunkt(b.geleert); }
+    }
+    // Störungen zeigen, sonst sähe ein Ausfall aus wie „keine Post“
+    if (briefkastenLaeuft) { klein = "wird gespeichert …"; }
+    else if (briefkastenFehler) { klein = briefkastenFehler; }
+    else if (new Date().getTime() - briefkastenStand > KLINGEL_MAX_ALTER) { klein = "Stand unbekannt"; }
+    else if (b.gefunden === false) { klein = "Kontakt nicht gefunden"; }
+    else if (b.erreichbar === false) { klein = "Kontakt nicht erreichbar"; }
+    else if (b.lauscht === false) { klein = "Verbindung gestört"; }
+    $("bk-titel").innerHTML = titel;
+    $("bk-text").innerHTML = esc(text) + (klein ? '<div class="klein">' + esc(klein) + "</div>" : "");
+    $("briefkasten").className = "briefkasten" + (b.seit ? " post" : "");
+  }
+
+  function briefkastenGeleert(e) {
+    e.stopPropagation(); // nicht den Kalender öffnen
+    if (!briefkasten || !briefkasten.seit || briefkastenLaeuft) { return; }
+    var x = new XMLHttpRequest();
+    briefkastenLaeuft = true;
+    renderBriefkasten();
+    x.open("POST", klingelUrl, true);
+    x.setRequestHeader("Authorization", "Bearer " + getParam("k"));
+    x.setRequestHeader("Content-Type", "application/json");
+    x.timeout = 20000;
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) { return; }
+      var d = null;
+      try { d = JSON.parse(x.responseText); } catch (err) { /* unten behandelt */ }
+      briefkastenLaeuft = false;
+      if (x.status === 200 && d && d.briefkasten) { merkeBriefkasten(d.briefkasten); }
+      else { briefkastenFehler = "Nicht gespeichert, bitte nochmal"; renderBriefkasten(); }
+    };
+    x.send(JSON.stringify({ briefkasten: "geleert" }));
   }
 
   /* ---------------- Kalenderdaten ---------------- */

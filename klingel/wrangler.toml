@@ -8,6 +8,14 @@ preview_urls = false
 name = "KLINGEL"
 class_name = "Klingel"
 
+[[durable_objects.bindings]]
+name = "BRIEFKASTEN"
+class_name = "Briefkasten"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Klingel"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Briefkasten"]

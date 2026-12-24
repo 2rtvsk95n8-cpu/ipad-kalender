@@ -52,6 +52,28 @@ def adresse(ausgabe: str) -> None:
         f.write("\n")
 
 
+def pruefe_briefkasten(url: str, antwort: dict) -> None:
+    """Meldet nur, ob die Einrichtung stimmt. Ob Post da ist, gehört nicht ins öffentliche Log."""
+    for _ in range(VERSUCHE):
+        b = antwort.get("briefkasten") or {}
+        if b.get("lauscht") is not False and b.get("gefunden") is not None:
+            break
+        time.sleep(10)
+        _, antwort = abruf(url, os.environ["DATA_KEY"])
+    if b.get("lauscht") is None:
+        print("Briefkasten: Live-Verbindung ruht nachts")
+    elif b["lauscht"]:
+        print("Briefkasten: Live-Verbindung steht")
+    else:
+        print("::warning::Briefkasten: noch keine Live-Verbindung zu Homematic")
+    if b.get("gefunden") is None:
+        print("Briefkasten: Kontakt wird bei der nächsten Abfrage gesucht (höchstens 15 Minuten)")
+    elif b["gefunden"]:
+        print("Briefkasten: Kontakt gefunden")
+    else:
+        print("::warning::Kein Fensterkontakt heißt „Briefkasten“")
+
+
 def pruefen(datei: str) -> None:
     with open(datei, encoding="utf-8") as f:
         url = json.load(f)["url"]
@@ -64,6 +86,7 @@ def pruefen(datei: str) -> None:
                 if not antwort["erreichbar"]:
                     print("::warning::Schalter gefunden, funkt aber gerade nicht")
                 print("Klingel-Dienst läuft, Schalter gefunden")
+                pruefe_briefkasten(url, antwort)
                 return
             meldung = antwort.get("fehler") or f"HTTP {status}"
             if "bremst" in meldung:
